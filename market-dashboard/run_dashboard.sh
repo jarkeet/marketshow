@@ -175,6 +175,9 @@ printf '正在刷新沪深300/中证500股债利差...\n'
 printf '正在刷新中国巴菲特指数...\n'
 "$PYTHON_BIN" "$SRC_DIR/market_buffett_index.py" || printf '警告：巴菲特指数刷新失败，将沿用已有缓存。\n' >&2
 
+printf '正在刷新M1/M2货币供应与剪刀差...\n'
+"$PYTHON_BIN" "$SRC_DIR/market_m1_m2.py" || printf '警告：M1/M2货币供应刷新失败，将沿用已有缓存。\n' >&2
+
 printf '正在生成市场情绪仪表盘...\n'
 "$PYTHON_BIN" "$SRC_DIR/market_sentiment_dashboard.py" \
     --turnover "$TURNOVER_PATH" \

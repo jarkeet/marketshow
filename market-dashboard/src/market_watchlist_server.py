@@ -24,6 +24,7 @@ from market_index_valuation import INDICES, index_valuation_data
 from market_etf_monitor import DB_PATH as ETF_DB_PATH
 from market_etf_monitor import dashboard_data as etf_dashboard_data
 from market_etf_monitor import evidence_data, replay_data, start_collector
+from market_financial_tracker import build_financial_tracker_payload, save_financial_override
 
 
 SITE_ROOT = Path(__file__).resolve().parent.parent
@@ -34,28 +35,54 @@ SITE_ASSETS = {
     "/assets/etf-monitor.js": "text/javascript; charset=utf-8",
     "/assets/etf-evidence.js": "text/javascript; charset=utf-8",
     "/assets/etf-monitor.css": "text/css; charset=utf-8",
+    "/assets/financial-tracker.js": "text/javascript; charset=utf-8",
     "/assets/market-show-logo.png": "image/png",
 }
 
 
 def site_navigation(active):
-    links = (
-        ("dashboard", "/", "市场仪表盘"),
-        ("sentiment-120d", "/sentiment-120d/", "近120日情绪"),
-        ("fear-greed", "/fear-greed/", "恐惧贪婪"),
-        ("equity-bond", "/equity-bond-spread/", "股债利差"),
+    indicator_links = (
+        ("fear-greed", "/fear-greed/", "恐惧贪婪指数"),
         ("buffett", "/buffett-index/", "巴菲特指数"),
-        ("indices", "/indices/", "指数估值"),
-        ("etf-monitor", "/etf-monitor/", "汪汪队ETF买盘"),
+        ("equity-bond", "/equity-bond-spread/", "股债利差"),
+        ("m1-m2", "/m1-m2/", "M1/M2货币供应"),
     )
-    menu = "".join(
+    indicator_active = any(key == active for key, _, _ in indicator_links)
+    indicator_items = "".join(
         f'<a href="{url}"' + (' aria-current="page"' if key == active else "") + f'>{label}</a>'
-        for key, url, label in links
+        for key, url, label in indicator_links
+    )
+    indicator_dropdown = (
+        '<details class="site-dropdown">'
+        '<summary' + (' data-active="true"' if indicator_active else "") + '>'
+        '市场指标<span class="site-caret" aria-hidden="true">▾</span></summary>'
+        f'<div class="site-dropdown-menu" role="menu">{indicator_items}</div>'
+        '</details>'
+    )
+    def _nav_link(key, url, label):
+        return f'<a href="{url}"' + (' aria-current="page"' if key == active else "") + f'>{label}</a>'
+
+    menu = (
+        _nav_link("dashboard", "/", "市场仪表盘")
+        + _nav_link("sentiment-120d", "/sentiment-120d/", "近120日情绪")
+        + indicator_dropdown
+        + _nav_link("indices", "/indices/", "指数估值")
+        + _nav_link("etf-monitor", "/etf-monitor/", "汪汪队ETF买盘")
+        + _nav_link("financial-tracker", "/financial-tracker/", "财报跟踪")
+    )
+    dropdown_script = (
+        "<script>(function(){if(window.__marketNavBound)return;window.__marketNavBound=true;"
+        "document.addEventListener('click',function(e){"
+        "document.querySelectorAll('.market-site-nav .site-dropdown[open]').forEach(function(d){"
+        "if(!d.contains(e.target))d.removeAttribute('open');});});"
+        "document.addEventListener('keydown',function(e){if(e.key==='Escape'){"
+        "document.querySelectorAll('.market-site-nav .site-dropdown[open]').forEach(function(d){"
+        "d.removeAttribute('open');});}});})();</script>"
     )
     return (
         '<nav class="market-site-nav" aria-label="站点导航">'
         '<a class="site-brand" href="/"><img src="/assets/market-show-logo.png" alt="Market Show" width="126" height="42"></a>'
-        f'<div class="site-links">{menu}</div></nav>'
+        f'<div class="site-links">{menu}</div></nav>{dropdown_script}'
     )
 
 
@@ -1150,6 +1177,46 @@ class WatchlistHandler(BaseHTTPRequestHandler):
                 page.replace("<!-- SITE_NAVIGATION -->", site_navigation("buffett")).encode("utf-8")
             )
             return
+        if path in ("/financial-tracker", "/financial-tracker/"):
+            page = (TEMPLATE_DIR / "market_financial_tracker.html").read_text(encoding="utf-8")
+            self._send_body(
+                page.replace("<!-- SITE_NAVIGATION -->", site_navigation("financial-tracker")).encode("utf-8")
+            )
+            return
+        if path == "/api/financial-tracker":
+            params = parse_qs(parsed.query)
+            query_text = (params.get("q") or ["小米集团"])[0]
+            mode = (params.get("mode") or ["quarterly"])[0]
+            period_id = (params.get("period") or [""])[0] or None
+            force = (params.get("force") or ["0"])[0] == "1"
+            hkex_sync = (params.get("hkex_sync") or ["0"])[0] == "1"
+            try:
+                payload = build_financial_tracker_payload(
+                    query_text, mode=mode, period_id=period_id, force=force, hkex_sync=hkex_sync
+                )
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+                return
+            except OSError as error:
+                self.log_message("Financial tracker error: %s", error)
+                self._send_json({"error": "财报数据源暂时不可用，请稍后重试"}, 503)
+                return
+            self._send_json(payload)
+            return
+        if path in ("/m1-m2", "/m1-m2/", "/market_m1_m2.html"):
+            mm_path = self.server.dashboard_path.with_name("market_m1_m2.html")
+            try:
+                page = mm_path.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                self.send_error(404, "M1/M2 money supply page has not been generated yet")
+                return
+            except OSError as error:
+                self.send_error(500, str(error))
+                return
+            self._send_body(
+                page.replace("<!-- SITE_NAVIGATION -->", site_navigation("m1-m2")).encode("utf-8")
+            )
+            return
         if path == "/a-share-pe-valuation-report.html":
             report_path = self.server.dashboard_path.with_name(
                 "a-share-pe-valuation-report.html"
@@ -1178,6 +1245,26 @@ class WatchlistHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/financial-tracker/override":
+            try:
+                length = min(int(self.headers.get("Content-Length") or 0), 65536)
+                body = json.loads(self.rfile.read(length) or b"{}")
+                secucode = str(body.get("secucode") or "").strip()
+                period_id = str(body.get("period_id") or "").strip()
+                fields = body.get("fields") or {}
+                if not secucode or not period_id or not isinstance(fields, dict):
+                    raise ValueError("缺少 secucode / period_id / fields")
+                clean_fields = {}
+                for k in ("adjusted_net_profit", "capex"):
+                    if k in fields:
+                        v = fields[k]
+                        clean_fields[k] = None if (v is None or str(v).strip() == "") else float(v)
+                save_financial_override(secucode, period_id, clean_fields)
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._send_json({"error": str(error)}, 400)
+                return
+            self._send_json({"ok": True})
+            return
         if path not in ("/api/watchlist/items", "/api/watchlist/quotes"):
             self.send_error(404)
             return

@@ -739,32 +739,43 @@ def _fallback_same_time_turnover(now, current_amount_yi, turnover, cache_file, e
     previous = completed.sort_values("date").iloc[-1]
     previous_full_yi = float(previous.amount_yi)
     minute = now.hour * 60 + now.minute
-    anchors = [(565, .02), (570, .04), (600, .23), (630, .37), (660, .48),
-               (690, .56), (780, .56), (810, .67), (840, .78), (870, .89), (900, 1.0)]
-    progress = anchors[-1][1]
-    for (lm, lr), (rm, rr) in zip(anchors, anchors[1:]):
-        if minute <= anchors[0][0]:
-            progress = anchors[0][1]
-            break
-        if lm <= minute <= rm:
-            progress = lr + (minute - lm) / max(rm - lm, 1) * (rr - lr)
-            break
-    method = "交易时段进度曲线降级估算"
-    cache_path = Path(cache_file)
-    if cache_path.exists():
-        try:
-            cached = pd.read_csv(cache_path).tail(1).iloc[0]
-            cached_time = pd.to_datetime(cached.get("snapshot_time"), errors="coerce")
-            cached_previous = pd.to_numeric(cached.get("previous_same_time_amount_yi"), errors="coerce")
-            cached_full = pd.to_numeric(cached.get("turnover_projection_base_yi"), errors="coerce")
-            if (pd.notna(cached_time) and cached_time.date() == now.date()
-                    and pd.notna(cached_previous) and cached_previous > 0
-                    and pd.notna(cached_full) and cached_full > 0
-                    and timedelta(0) <= now - cached_time.to_pydatetime() <= timedelta(minutes=20)):
-                progress = min(1.0, max(.01, float(cached_previous / cached_full)))
-                method = "最近成功快照成交进度降级估算"
-        except (OSError, ValueError, TypeError, IndexError, pd.errors.ParserError):
-            pass
+    is_closed_or_weekend = now.weekday() >= 5 or minute >= 900
+    if is_closed_or_weekend:
+        progress = 1.0
+        method = "休市/盘后按实际全天成交额"
+    else:
+        anchors = [(565, .02), (570, .04), (600, .23), (630, .37), (660, .48),
+                   (690, .56), (780, .56), (810, .67), (840, .78), (870, .89), (900, 1.0)]
+        curve_progress = anchors[-1][1]
+        for (lm, lr), (rm, rr) in zip(anchors, anchors[1:]):
+            if minute <= anchors[0][0]:
+                curve_progress = anchors[0][1]
+                break
+            if lm <= minute <= rm:
+                curve_progress = lr + (minute - lm) / max(rm - lm, 1) * (rr - lr)
+                break
+        progress = curve_progress
+        method = "交易时段进度曲线降级估算"
+        cache_path = Path(cache_file)
+        if cache_path.exists():
+            try:
+                cached = pd.read_csv(cache_path).tail(1).iloc[0]
+                cached_time = pd.to_datetime(cached.get("snapshot_time"), errors="coerce")
+                cached_previous = pd.to_numeric(cached.get("previous_same_time_amount_yi"), errors="coerce")
+                cached_full = pd.to_numeric(cached.get("turnover_projection_base_yi"), errors="coerce")
+                cached_method = str(cached.get("turnover_projection_method") or "")
+                # 仅复用来自真实分钟线的近期缓存，且进度不低于当前时段曲线的一半，避免早盘 2% 降级值滚雪球锁死全天
+                if (pd.notna(cached_time) and cached_time.date() == now.date()
+                        and "降级" not in cached_method
+                        and pd.notna(cached_previous) and cached_previous > 0
+                        and pd.notna(cached_full) and cached_full > 0
+                        and timedelta(0) <= now - cached_time.to_pydatetime() <= timedelta(minutes=20)):
+                    cached_progress = min(1.0, max(.01, float(cached_previous / cached_full)))
+                    if cached_progress >= curve_progress * 0.5:
+                        progress = cached_progress
+                        method = "最近成功快照成交进度降级估算"
+            except (OSError, ValueError, TypeError, IndexError, pd.errors.ParserError):
+                pass
     previous_yi = previous_full_yi * progress
     delta_yi = float(current_amount_yi) - previous_yi
     comparison_minute = (now - timedelta(minutes=1)).strftime("%H%M")

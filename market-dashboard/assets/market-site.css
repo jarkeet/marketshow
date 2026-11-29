@@ -23,19 +23,65 @@
   height: auto;
   border-radius: 7px;
 }
-.market-site-nav .site-links { display: flex; gap: 5px; }
-.market-site-nav .site-links a {
+.market-site-nav .site-links { display: flex; align-items: center; gap: 5px; }
+.market-site-nav .site-links > a,
+.market-site-nav .site-dropdown > summary {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   min-height: 37px;
   padding: 0 12px;
   border-radius: 8px;
   color: #c9d5e9;
   white-space: nowrap;
   text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
 }
-.market-site-nav .site-links a:hover { background: #243a5c; color: #fff; }
-.market-site-nav .site-links a[aria-current] { background: #e0eaff; color: #17365f; }
+.market-site-nav .site-dropdown > summary::-webkit-details-marker { display: none; }
+.market-site-nav .site-links > a:hover,
+.market-site-nav .site-dropdown > summary:hover,
+.market-site-nav .site-dropdown[open] > summary { background: #243a5c; color: #fff; }
+.market-site-nav .site-links > a[aria-current],
+.market-site-nav .site-dropdown > summary[data-active="true"] { background: #e0eaff; color: #17365f; }
+.market-site-nav .site-dropdown { position: relative; }
+.market-site-nav .site-caret {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+  transition: transform .15s ease;
+}
+.market-site-nav .site-dropdown[open] .site-caret { transform: rotate(180deg); }
+.market-site-nav .site-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 1000;
+  min-width: 148px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 10px;
+  border: 1px solid #d9e3f0;
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, .18);
+}
+.market-site-nav .site-dropdown-menu a {
+  display: flex;
+  align-items: center;
+  min-height: 35px;
+  padding: 0 12px;
+  border-radius: 7px;
+  color: #182b49;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.market-site-nav .site-dropdown-menu a:hover { background: #f1f5fb; color: #0f172a; }
+.market-site-nav .site-dropdown-menu a[aria-current] { background: #e0eaff; color: #17365f; }
 .iv-page {
   --iv-ink:#262626; --iv-strong:#000; --iv-muted:#7d7d7d; --iv-subtle:#737373;
   --iv-line:#f0f0f0; --iv-hover:#fafafa; --iv-paper:#fff;
@@ -206,9 +252,10 @@
   .iv-page { padding:12px 12px 24px; }
   .market-site-nav { padding:8px 9px; margin-bottom:16px; gap:6px; }
   .market-site-nav .site-brand img { width:105px; }
-  .market-site-nav .site-links a { padding:0 8px; min-height:33px; font-size:12px; }
+  .market-site-nav .site-links > a,
+  .market-site-nav .site-dropdown > summary { padding:0 8px; min-height:33px; font-size:12px; }
   .iv-heading { align-items:flex-start; flex-direction:column; gap:8px; }
-  .iv-page .site-links { min-width:0; overflow-x:auto; }
+  .iv-page .site-links { min-width:0; flex-wrap:wrap; }
   .iv-table-controls { padding:0 12px; }
   .iv-filter button { padding:0 10px; min-height:42px; font-size:14px; }
   .iv-banner { margin:10px 12px 4px; }

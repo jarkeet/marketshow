@@ -104,7 +104,14 @@ def build_daily_sentiment(
         intraday = pd.read_csv(intraday_path, parse_dates=["date"])
         if not intraday.empty and "snapshot_time" in intraday:
             snapshot_time = pd.to_datetime(intraday.snapshot_time.iloc[-1], errors="coerce")
-            if pd.notna(snapshot_time) and snapshot_time.date() == pd.Timestamp.today().date():
+            row_date = pd.to_datetime(intraday.date.iloc[-1], errors="coerce")
+            # 周末等非交易日不向日度序列追加虚构交易日柱子；仅在交易日合并盘中暂估
+            if (
+                pd.notna(snapshot_time)
+                and pd.notna(row_date)
+                and snapshot_time.date() == pd.Timestamp.today().date()
+                and row_date.weekday() < 5
+            ):
                 row = intraday.tail(1).copy()
                 # 即使盘中快照由旧版脚本生成，也按当前量能算法即时重算，
                 # 避免页面刷新后继续展示旧口径分数。
@@ -2288,6 +2295,39 @@ def _buffett_entry_banner(history_file="market_buffett_index_history.csv") -> st
     )
 
 
+def _m1_m2_entry_banner(history_file="market_m1_m2_history.csv") -> str:
+    """在主仪表盘底部生成 M1/M2 货币供应与剪刀差入口卡片。"""
+    detail_html = html.escape("暂无 M1/M2 货币供应数据")
+    path = Path(history_file)
+    if path.exists():
+        try:
+            mm = pd.read_csv(path, dtype={"month": str})
+            if not mm.empty and {"m1_yoy", "m2_yoy", "m1_m2_spread"}.issubset(mm.columns):
+                mm = mm.sort_values("month").reset_index(drop=True)
+                row = mm.iloc[-1]
+                m1 = float(row["m1_yoy"])
+                m2 = float(row["m2_yoy"])
+                sp = float(row["m1_m2_spread"])
+                from market_m1_m2 import spread_zone
+
+                state, color, bg = spread_zone(sp)
+                detail_html = (
+                    f'<em class="entry-date">{html.escape(str(row["month"]))}</em>'
+                    f'<em class="entry-val" style="color:{color}">M1−M2 {sp:+.2f}%</em>'
+                    f'<em class="entry-pill" style="color:{color};background:{bg}">{state}</em>'
+                    f'<em class="entry-sep">·</em>'
+                    f'<em class="entry-date">M1 {m1:.2f}% / M2 {m2:.2f}%</em>'
+                )
+        except Exception:
+            pass
+    return (
+        '<a class="valuation-report-link" href="/m1-m2/">'
+        '<span><b>M1 / M2 货币供应与剪刀差（vs 沪深300指数）</b>'
+        f'<small class="entry-metrics">{detail_html}</small></span>'
+        '<strong>查看详情 →</strong></a>'
+    )
+
+
 def render_dashboard(
     df,
     output="market_sentiment_dashboard.html",
@@ -2826,8 +2866,9 @@ def render_dashboard(
     summary = overall_summary(last)
     valuation_html = market_valuation_section(valuation_file)
     fear_greed_entry_html = _fear_greed_entry_banner()
-    equity_bond_entry_html = _equity_bond_entry_banner()
     buffett_entry_html = _buffett_entry_banner()
+    equity_bond_entry_html = _equity_bond_entry_banner()
+    m1_m2_entry_html = _m1_m2_entry_banner()
 
     # 构造第二行“综合情绪”与“市场阶段”增强卡片内容
     prev_score = (
@@ -2941,7 +2982,7 @@ body{{margin:0;background:#f6f8fb;color:#182b49;font:14px -apple-system,BlinkMac
 <section><h2>近120日日成交额与20日均额</h2><svg viewBox="0 0 1080 315"><line class="axis" x1="56" y1="24" x2="1058" y2="24"/><line class="axis" x1="56" y1="138" x2="1058" y2="138"/><line class="axis" x1="56" y1="252" x2="1058" y2="252"/><text x="4" y="14">成交额（万亿元）</text><text x="4" y="28">{amount_max/10000:.2f}</text><text x="4" y="142">{amount_max/20000:.2f}</text><text x="20" y="256">0</text>{amount_bars}<path class="mean" d="{ma_path}"/>{amount_ma_clicks}{amount_extrema}{amount_dates}<text x="1058" y="307" text-anchor="end">交易日期</text><rect class="turnover-bar-up" x="162" y="5" width="10" height="9"/><text x="177" y="14">较昨日放量</text><rect class="turnover-bar-down" x="260" y="5" width="10" height="9"/><text x="275" y="14">较昨日缩量</text><line x1="365" y1="10" x2="385" y2="10" stroke="#ec8b00" stroke-width="2"/><text x="390" y="14" fill="#b36b00">20日均额</text></svg><p class="note">横轴：交易日期 · 纵轴：沪深A股成交额（万亿元）· 红柱=较上一交易日放量 · 绿柱=较上一交易日缩量 · 灰柱=持平或无可比数据。盘中当日柱按上一交易日同一时点的成交进度投影，已纳入集合竞价。点击柱子或均线数据点查看当日数值。</p></section>
 <section><h2>最近30个交易日综合分、量比与状态</h2><table><thead><tr><th>日期</th><th>成交额</th><th>量比</th><th>综合分</th><th>状态</th><th>市场阶段</th></tr></thead><tbody>{rows}</tbody></table></section><p class="note">量比＝当日成交额÷20日平均成交额；表格按日期倒序排列。{source_note} 成交额反映参与度，不单独代表涨跌方向。</p>
 {valuation_html}
-<div style="margin-top:18px">{sentiment_120d_entry_html}{fear_greed_entry_html}{equity_bond_entry_html}{buffett_entry_html}</div>
+<div style="margin-top:18px">{sentiment_120d_entry_html}{fear_greed_entry_html}{buffett_entry_html}{equity_bond_entry_html}{m1_m2_entry_html}</div>
 <div id="chart-data-popover" class="chart-data-popover" role="status" aria-live="polite" hidden><button type="button" data-chart-popup-close aria-label="关闭">×</button><b data-chart-popup-series></b><small data-chart-popup-date></small><strong data-chart-popup-value></strong><span data-chart-popup-extra hidden></span></div>
 <script>document.querySelectorAll("[data-hot-plate-tab]").forEach(function(button){{button.addEventListener("click",function(){{var panel=button.closest(".hot-plate-panel");var key=button.getAttribute("data-hot-plate-tab");panel.querySelectorAll("[data-hot-plate-tab]").forEach(function(tab){{tab.setAttribute("aria-selected",String(tab===button))}});panel.querySelectorAll("[data-hot-plate-view]").forEach(function(view){{view.hidden=view.getAttribute("data-hot-plate-view")!==key}})}})}});</script>
 {DASHBOARD_VIEW_SCRIPT}

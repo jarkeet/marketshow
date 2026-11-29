@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>财报跟踪 · Market Show</title>
+  <link rel="stylesheet" href="/assets/market-site.css">
+  <style>
+    body { margin: 0; background: #f6f8fb; color: #182b49; font: 14px -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif; }
+    main { max-width: 1280px; margin: auto; padding: 20px 20px 56px; }
+    h1 { margin: 0; font-size: 24px; }
+    h2 { margin: 0; font-size: 16.5px; }
+    .ft-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+    .ft-sub { color: #64748b; font-size: 13px; margin-top: 4px; }
+    .ft-card, section { background: #fff; border: 1px solid #e6edf5; border-radius: 12px; padding: 18px; box-sizing: border-box; }
+    section { margin-top: 16px; }
+    .ft-search-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .ft-input { flex: 1 1 260px; min-height: 38px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; color: #0f172a; }
+    .ft-input:focus { outline: 2px solid #2563eb; border-color: #2563eb; }
+    .ft-btn { appearance: none; min-height: 38px; padding: 0 16px; border: 0; border-radius: 8px; background: #1d4ed8; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    .ft-btn:hover { background: #1e40af; }
+    .ft-btn-ghost { background: #f1f5fb; color: #1d4ed8; border: 1px solid #cdd9f0; min-height: 34px; padding: 0 12px; font-size: 12.5px; }
+    .ft-btn-ghost:hover { background: #e2eaf8; }
+    .ft-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 12.5px; color: #64748b; }
+    .ft-preset { appearance: none; border: 1px solid #d9e3f0; background: #f8fafd; color: #334155; border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12px; cursor: pointer; }
+    .ft-preset:hover { background: #e0eaff; color: #17365f; border-color: #93c5fd; }
+    .ft-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #edf2f7; }
+    .ft-stock-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .ft-stock-title strong { font-size: 20px; color: #0f172a; }
+    .ft-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e0eaff; color: #17365f; }
+    .ft-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ft-seg { display: inline-flex; border: 1px solid #d9e3f0; border-radius: 8px; overflow: hidden; background: #f8fafd; }
+    .ft-seg button { appearance: none; border: 0; background: transparent; padding: 6px 12px; font: inherit; font-size: 12.5px; font-weight: 600; color: #475569; cursor: pointer; }
+    .ft-seg button[aria-pressed="true"] { background: #1d4ed8; color: #fff; }
+    .ft-select { min-height: 34px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font: inherit; font-size: 13px; color: #1e293b; }
+    .ft-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+    .ft-kpi { background: #fff; border: 1px solid #e6edf5; border-radius: 12px; padding: 14px 16px; }
+    .ft-kpi small { color: #64748b; font-size: 12px; display: block; }
+    .ft-kpi .v { font-size: 22px; font-weight: 750; margin: 5px 0 2px; font-variant-numeric: tabular-nums; color: #0f172a; }
+    .ft-kpi .d { font-size: 12px; color: #475569; font-variant-numeric: tabular-nums; }
+    .ft-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .ft-sec-head small { color: #64748b; font-size: 12px; }
+    .ft-table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid #edf2f7; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    th { background: #f8fafd; color: #475569; font-weight: 700; }
+    .num { text-align: right; }
+    .row-bold td:first-child { font-weight: 700; color: #0f172a; }
+    .row-sub td:first-child { padding-left: 28px; color: #475569; }
+    .up { color: #dc2626; font-weight: 600; }
+    .down { color: #059669; font-weight: 600; }
+    .muted { color: #94a3b8; }
+    .ft-analysis { display: grid; gap: 10px; }
+    .ft-analysis-item { background: #f8fafd; border-left: 3px solid #2563eb; border-radius: 0 8px 8px 0; padding: 10px 14px; line-height: 1.7; font-size: 13.5px; color: #334155; }
+    .ft-analysis-item b { color: #0f172a; margin-right: 6px; }
+    .ft-status { padding: 28px; text-align: center; color: #64748b; background: #fff; border: 1px solid #e6edf5; border-radius: 12px; margin-top: 16px; }
+    .ft-status.error { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+    .ft-note { margin: 10px 0 0; font-size: 12px; color: #64748b; line-height: 1.65; }
+    /* 海豚投研 (Dolphin Research) 风格多季度 Earnings Wrapup 宽表 */
+    .ft-wrapup-card { padding: 0; overflow: hidden; }
+    .ft-wrapup-banner { background: #1565a0; color: #fff; text-align: center; padding: 9px 14px; font-size: 15px; font-weight: 700; letter-spacing: .02em; }
+    .ft-wrapup-subbar { background: #e8f1f8; color: #1e3a5f; padding: 5px 14px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid #cbd5e1; }
+    .ft-wrapup-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .ft-wrapup-table th, .ft-wrapup-table td { padding: 5px 8px; border-bottom: 1px solid #eef2f6; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .ft-wrapup-table thead th { background: #f8fafc; color: #1e293b; font-weight: 700; border-bottom: 2px solid #94a3b8; text-align: right; }
+    .ft-wrapup-table thead th.col-left { text-align: left; }
+    .ft-wrapup-table thead th.col-click { cursor: pointer; }
+    .ft-wrapup-table thead th.col-click:hover { background: #dbeafe; }
+    .ft-wrapup-table td.col-group { font-weight: 700; color: #0f172a; vertical-align: top; background: #fff; border-right: 1px solid #e2e8f0; width: 92px; }
+    .ft-wrapup-table td.col-group small { display: block; font-weight: 500; font-size: 11px; color: #64748b; margin-top: 2px; }
+    .ft-wrapup-table td.col-metric { text-align: left; color: #1e293b; min-width: 190px; }
+    .ft-wrapup-table tr.wu-bold td.col-metric, .ft-wrapup-table tr.wu-bold td.col-val { font-weight: 700; color: #0f172a; }
+    .ft-wrapup-table tr.wu-sub td { padding-top: 2px; padding-bottom: 4px; font-style: italic; font-size: 11.5px; color: #64748b; border-bottom-color: #f1f5f9; }
+    .ft-wrapup-table tr.wu-sub td.col-metric { padding-left: 16px; }
+    .ft-wrapup-table tr.wu-sec-start td { border-top: 1.5px solid #94a3b8; }
+    .ft-wrapup-table .col-yoy { background: #e5e7eb !important; }
+    .ft-wrapup-table .col-cur { background: #ffedd5 !important; }
+    .ft-wrapup-table td.col-gap-pos { background: #fee2e2; color: #b91c1c; font-weight: 600; text-align: right; }
+    .ft-wrapup-table td.col-gap-neg { background: #dcfce7; color: #047857; font-weight: 600; text-align: right; }
+    .ft-wrapup-table td.col-gap-na { background: #f8fafc; color: #94a3b8; text-align: right; }
+    @media (max-width: 960px) { .ft-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  </style>
+  <script src="/assets/financial-tracker.js" defer></script>
+</head>
+<body>
+  <!-- SITE_NAVIGATION -->
+  <main>
+    <div class="ft-head">
+      <div>
+        <h1>个股财报跟踪（近 3 年年报 / 中报 / 季报）</h1>
+        <div class="ft-sub">支持港股、美股与 A 股代码或中文名称检索，优先基于 global-stock-data 拉取美/港股财报，自动拆分单季、计算核心利润与自由现金流（单位：亿原币）</div>
+      </div>
+    </div>
+
+    <div class="ft-card">
+      <form class="ft-search-bar" id="ft-form">
+        <input class="ft-input" id="ft-query" type="text" placeholder="输入股票代码或名称，如：小米集团、腾讯控股、阿里巴巴、NVDA、AAPL、600519" autocomplete="off">
+        <button class="ft-btn" type="submit">查询财报</button>
+      </form>
+      <div class="ft-presets">
+        <span>快捷示例：</span>
+        <button type="button" class="ft-preset" data-q="小米集团">小米集团 (01810.HK)</button>
+        <button type="button" class="ft-preset" data-q="腾讯控股">腾讯控股 (00700.HK)</button>
+        <button type="button" class="ft-preset" data-q="美团">美团-W (03690.HK)</button>
+        <button type="button" class="ft-preset" data-q="阿里巴巴">阿里巴巴 (09988.HK)</button>
+        <button type="button" class="ft-preset" data-q="英伟达">英伟达 (NVDA)</button>
+        <button type="button" class="ft-preset" data-q="苹果">苹果 (AAPL)</button>
+        <button type="button" class="ft-preset" data-q="特斯拉">特斯拉 (TSLA)</button>
+        <button type="button" class="ft-preset" data-q="贵州茅台">贵州茅台 (600519.SH)</button>
+      </div>
+      <div class="ft-controls" id="ft-controls" hidden>
+        <div class="ft-stock-title">
+          <strong id="ft-stock-name">--</strong>
+          <span class="ft-tag" id="ft-stock-code">--</span>
+          <span class="ft-sub" id="ft-stock-meta"></span>
+        </div>
+        <div class="ft-toolbar">
+          <div class="ft-seg" role="group" aria-label="统计口径">
+            <button type="button" data-mode="quarterly" aria-pressed="true">单季度</button>
+            <button type="button" data-mode="cumulative" aria-pressed="false">累计报告期</button>
+          </div>
+          <select class="ft-select" id="ft-period-select" aria-label="选择报告期"></select>
+          <button type="button" class="ft-btn" id="ft-hkex-sync" hidden style="min-height:34px;padding:0 12px;font-size:12.5px;background:#0f766e">拉取港交所PDF补充数据</button>
+          <button type="button" class="ft-btn ft-btn-ghost" id="ft-edit-toggle">补充/微调本期</button>
+          <button type="button" class="ft-btn ft-btn-ghost" id="ft-export-csv">导出 CSV</button>
+        </div>
+      </div>
+      <div id="ft-override-box" hidden style="margin-top:12px;padding:12px;background:#f8fafd;border:1px solid #d9e3f0;border-radius:8px">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:13px">
+          <strong id="ft-ov-title">补充/微调当前季数据（单位：亿元，留空则恢复自动解析）</strong>
+          <label>经调整净利润 <input id="ft-ov-adj" type="number" step="0.01" style="width:100px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px"></label>
+          <label>资本开支(CapEx) <input id="ft-ov-capex" type="number" step="0.01" style="width:100px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px"></label>
+          <button type="button" class="ft-btn" id="ft-ov-save" style="min-height:32px;padding:0 14px;font-size:12.5px">保存并重算</button>
+          <span id="ft-ov-msg" style="font-size:12px;color:#059669"></span>
+        </div>
+      </div>
+      <div id="ft-ann-bar" hidden style="margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:#64748b"></div>
+    </div>
+
+    <div class="ft-status" id="ft-status">正在加载默认标的（小米集团 01810.HK）近 3 年财报…</div>
+    <div id="ft-content" hidden>
+      <div class="ft-kpis" id="ft-kpis"></div>
+
+      <section class="ft-wrapup-card">
+        <div class="ft-wrapup-banner" id="ft-wrapup-banner">财报跟踪总览 (Earnings Wrapup)</div>
+        <div class="ft-wrapup-subbar">
+          <span id="ft-wrapup-unit">(单位：亿元 · 灰底=去年同期 · 暖橙底=本季度，点击表头季度列可切换对比基准)</span>
+          <span>数据来源：公司公开财报（东方财富标准利润表/现金流量表）</span>
+        </div>
+        <div class="ft-table-wrap">
+          <table class="ft-wrapup-table" id="ft-wrapup-table"></table>
+        </div>
+        <p class="ft-note" style="padding:10px 14px 8px;margin:0" id="ft-wrapup-note"></p>
+        <details style="padding:0 14px 14px">
+          <summary style="font-size:12px;font-weight:700;color:#475569;cursor:pointer;user-select:none">备注：各市场非标/经调整指标术语与口径说明（三者并非同一会计口径 · 点击展开）</summary>
+          <div class="ft-table-wrap" style="margin-top:8px">
+            <table style="font-size:12px;border:1px solid #e6edf5;border-radius:6px">
+              <thead>
+                <tr>
+                  <th style="padding:6px 10px">市场 / 准则</th>
+                  <th style="padding:6px 10px">经调整净利润口径</th>
+                  <th style="padding:6px 10px">经调整经营利润口径</th>
+                  <th style="padding:6px 10px">数据来源与说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="padding:6px 10px;font-weight:600">A 股（CAS）</td>
+                  <td style="padding:6px 10px">扣非归母净利润 (Recurring NI)</td>
+                  <td style="padding:6px 10px;color:#94a3b8">无此披露口径（自动隐藏）</td>
+                  <td style="padding:6px 10px;white-space:normal">证监会统一规范口径，取自东财利润表 `DEDUCT_PARENT_NETPROFIT`（扣除非经常性损益后的归母净利润）。</td>
+                </tr>
+                <tr>
+                  <td style="padding:6px 10px;font-weight:600">港股（IFRS）</td>
+                  <td style="padding:6px 10px">经调整净利润 (Adjusted NI)</td>
+                  <td style="padding:6px 10px">经调整经营利润 (Non-IFRS OP / Adjusted EBITA)</td>
+                  <td style="padding:6px 10px;white-space:normal">直接解析自港交所披露易官方英文业绩公告 PDF；其中腾讯为 Non-IFRS 经营利润，阿里为 Adjusted EBITA（加回股权激励与无形资产摊销）。</td>
+                </tr>
+                <tr>
+                  <td style="padding:6px 10px;font-weight:600">美股（US-GAAP）</td>
+                  <td style="padding:6px 10px">经调整净利润 (Non-GAAP Net Income)</td>
+                  <td style="padding:6px 10px">经调整经营利润 (Non-GAAP OI)</td>
+                  <td style="padding:6px 10px;white-space:normal">直接解析自 SEC EDGAR 官方 8-K（Item 2.02）/ 6-K（EX-99.1）业绩新闻稿，主要剔除股权激励（SBC）及一次性损益；仅披露 GAAP 的公司（如苹果/微软）标注 N/A。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <section>
+        <div class="ft-sec-head">
+          <h2>业绩表现分析（基于表格 2 季度数据变化）</h2>
+          <small>自动结合同环比增速、毛利率、费用率与现金流变化生成</small>
+        </div>
+        <div class="ft-analysis" id="ft-analysis"></div>
+      </section>
+
+      <section>
+        <div class="ft-sec-head">
+          <h2 id="ft-t1-title">表格 1：本季度财务指标与占营收百分比</h2>
+          <small>金额单位：亿元 · 期间费用 = 研发 + 销售 + 一般行政 · 核心利润 = 毛利 − 期间费用 · 自由现金流 = 经营现金流 − 资本开支</small>
+        </div>
+        <div class="ft-table-wrap">
+          <table>
+            <thead>
+              <tr><th>财务指标</th><th class="num" id="ft-t1-col">本季度（亿元）</th><th class="num">占营收百分比</th></tr>
+            </thead>
+            <tbody id="ft-t1-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <div class="ft-sec-head">
+          <h2 id="ft-t2-title">表格 2：同比季度与环比季度财务数据对比</h2>
+          <small>金额项变化为百分比（%），毛利率/核心利润率变化为百分点（pct），无法计算标 N/A</small>
+        </div>
+        <div class="ft-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>财务指标</th>
+                <th class="num" id="ft-t2-cur">本季度</th>
+                <th class="num" id="ft-t2-yoy">去年同期</th>
+                <th class="num">同比变化</th>
+                <th class="num" id="ft-t2-qoq">上季度</th>
+                <th class="num">环比变化</th>
+              </tr>
+            </thead>
+            <tbody id="ft-t2-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

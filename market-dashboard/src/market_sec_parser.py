@@ -1,0 +1,625 @@
+#!/usr/bin/env python3
+"""SEC EDGAR 官方 8-K / 6-K 业绩新闻稿解析器（基于 global-stock-data Layer 7 S 级官方源）：
+自动提取美股（含中概股）近 3 年单季 Non-GAAP 经调整经营利润（Non-GAAP EBIT / Adjusted EBITA）
+与 Non-GAAP 经调整净利润（Adjusted Net Income），并本地持久化缓存。
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import requests
+
+SEC_HEADERS = {
+    "User-Agent": "MarketShowResearch research@marketshow.local",
+    "Accept-Encoding": "gzip, deflate",
+}
+SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
+SEC_SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
+SEC_ARCHIVES_BASE = "https://www.sec.gov/Archives/edgar/data"
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+SEC_CACHE_PATH = DATA_DIR / "market_sec_financials_cache.json"
+SEC_CIK_CACHE_PATH = DATA_DIR / "market_sec_cik_cache.json"
+SEC_SCHEMA_VERSION = 2
+
+US_SEG_ALIAS: tuple[tuple[str, str], ...] = (
+    (r"^compute\s*&\s*networking$", "计算与网络 (Compute & Networking)"),
+    (r"^graphics$", "图形业务 (Graphics)"),
+    (r"^data\s+center$", "数据中心 (Data Center)"),
+    (r"^gaming$", "游戏 (Gaming)"),
+    (r"^automotive(?:\s+segment)?$", "汽车业务 (Automotive)"),
+    (r"^energy\s+generation\s+and\s+storage(?:\s+segment)?$", "储能与能源 (Energy Storage)"),
+    (r"^services\s+and\s+other$", "服务及其他 (Services & Other)"),
+    (r"^iphone$", "iPhone"),
+    (r"^mac$", "Mac"),
+    (r"^ipad$", "iPad"),
+    (r"^wearables,\s*home\s+and\s+accessories$", "可穿戴/家居与配件"),
+    (r"^services$", "服务业务 (Services)"),
+    (r"^united\s+states$", "美国 (United States)"),
+    (r"^china$", "中国 (China)"),
+    (r"^greater\s+china$", "大中华区 (Greater China)"),
+    (r"^other\s+international$", "其他海外地区"),
+    (r"^americas$", "美洲 (Americas)"),
+    (r"^europe$", "欧洲 (Europe)"),
+    (r"^japan$", "日本 (Japan)"),
+    (r"^rest\s+of\s+asia\s+pacific$", "亚太其他地区"),
+    (r"^online\s+marketing\s+services(?:\s+and\s+others)?$", "在线营销服务及其他"),
+    (r"^transaction\s+services?$", "交易服务"),
+    (r"^vehicle\s+sales?$", "汽车销售"),
+    (r"^other\s+sales\s+and\s+services?$", "其他销售与服务"),
+)
+
+
+def _norm_us_seg_name(raw: str) -> str:
+    s = raw.split("|")[-1].strip()
+    s = re.sub(r"\s*\[Member\]\s*$", "", s, flags=re.I).strip()
+    low = s.lower()
+    for pat, cn in US_SEG_ALIAS:
+        if re.match(pat, low, re.I):
+            return cn
+    return s
+
+
+def _parse_sec_short_date(txt: str) -> str | None:
+    """解析 SEC R*.htm 表头日期，如 'Jul. 26, 2026' / 'Sep. 30, 2026' -> '2026-07-26'。"""
+    m = re.search(
+        r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})",
+        txt,
+        re.I,
+    )
+    if not m:
+        return None
+    mmap = {
+        "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+        "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+    }
+    return f"{int(m.group(3)):04d}-{mmap[m.group(1).lower()[:3]]:02d}-{int(m.group(2)):02d}"
+
+
+def _parse_sec_r_table(raw_html: str) -> tuple[bool, dict[str, list[dict[str, Any]]]]:
+    """解析 SEC EDGAR XBRL 渲染的 R*.htm 分业务或分地区 HTML 报表。
+    返回 (is_geographic, {report_date: [{item, revenue, pct_of_revenue, gross_profit, gross_margin}, ...]})。
+    仅提取单季列（3 Months Ended），若为 10-K 12 Months 则跳过或仅作备选。
+    """
+    # 只解析主报表 <table class="report">，跳过末尾的 Definition 脚注区
+    m_tbl = re.search(r'(?is)<table[^>]*class=["\']report["\'][^>]*>(.*?)</table>', raw_html)
+    tbl_html = m_tbl.group(1) if m_tbl else raw_html
+
+    rows_cells: list[list[str]] = []
+    for m in re.finditer(r"(?is)<tr\b[^>]*>(.*?)</tr>", tbl_html):
+        cells = [
+            re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", c))).strip()
+            for c in re.findall(r"(?is)<t[dh]\b[^>]*>(.*?)</t[dh]>", m.group(1))
+        ]
+        if cells:
+            rows_cells.append(cells)
+    if len(rows_cells) < 4:
+        return False, {}
+
+    header0 = " ".join(rows_cells[0])
+    div = _detect_sec_unit_divisor(header0)
+    # 判断前几列是否是 3 Months Ended（单季）
+    is_quarterly_first = bool(re.search(r"3\s+Months\s+Ended", header0, re.I))
+    if not is_quarterly_first:
+        return False, {}
+
+    # 提取列日期（通常在 rows_cells[1]）
+    col_dates: list[str] = []
+    for c in rows_cells[1]:
+        dt = _parse_sec_short_date(c)
+        if dt:
+            col_dates.append(dt)
+    # 仅保留最左侧 2 列（当季 + 去年同季，均为 3 Months Ended）
+    q_cols = min(2, len(col_dates))
+    if q_cols == 0:
+        return False, {}
+
+    # 逐行解析 Member 分组及其 Revenue / Gross Profit
+    totals: dict[str, float] = {}
+    members: dict[str, dict[str, dict[str, float]]] = {}  # date -> {member_name -> {rev, gp}}
+    cur_member: str | None = None
+    for cells in rows_cells[2:]:
+        lbl = cells[0].strip()
+        if not lbl or "[Line Items]" in lbl or "[Abstract]" in lbl:
+            continue
+        # 收集本行右侧数字
+        nums: list[float | None] = []
+        for c in cells[1 : 1 + q_cols]:
+            ns = _extract_row_numbers(c)
+            nums.append(round(ns[0] / div, 2) if ns else None)
+
+        has_num = any(v is not None for v in nums)
+        if not has_num:
+            # Member 分组标题行
+            if re.match(r"^(?:Operating\s+Segments|All\s+Other\s+Segments|Corporate|Eliminations?|Total\b)", lbl, re.I):
+                cur_member = None
+            else:
+                cur_member = lbl
+            continue
+
+        is_rev = bool(re.match(r"^(?:Total\s+)?(?:Revenues?|Net\s+sales)$", lbl, re.I))
+        is_gp = bool(re.match(r"^Gross\s+profit$", lbl, re.I))
+        if not is_rev and not is_gp:
+            continue
+
+        for ci in range(q_cols):
+            dt = col_dates[ci]
+            val = nums[ci]
+            if val is None or val <= 0:
+                continue
+            if cur_member is None:
+                if is_rev and dt not in totals:
+                    totals[dt] = val
+            else:
+                m_name = _norm_us_seg_name(cur_member)
+                rec = members.setdefault(dt, {}).setdefault(m_name, {})
+                if is_rev and "rev" not in rec:
+                    rec["rev"] = val
+                elif is_gp and "gp" not in rec:
+                    rec["gp"] = val
+
+    out_by_date: dict[str, list[dict[str, Any]]] = {}
+    geo_hits = 0
+    total_members = 0
+    geo_kw = re.compile(r"United States|China|Americas|Europe|Japan|Asia|International|美国|中国|大中华|美洲|欧洲|日本|亚太|海外", re.I)
+    for dt, mmap in members.items():
+        if len(mmap) < 2:
+            continue
+        tot = totals.get(dt) or sum(r.get("rev", 0.0) for r in mmap.values())
+        if not tot or tot <= 0:
+            continue
+        items_list: list[dict[str, Any]] = []
+        for nm, r in mmap.items():
+            rv = r.get("rev")
+            if rv is None or rv <= 0:
+                continue
+            total_members += 1
+            if geo_kw.search(nm):
+                geo_hits += 1
+            gp = r.get("gp")
+            gm = round(gp / rv * 100.0, 1) if (gp is not None and rv > 0) else None
+            items_list.append(
+                {
+                    "item": nm,
+                    "revenue": round(rv, 2),
+                    "pct_of_revenue": round(rv / tot * 100.0, 1),
+                    "gross_profit": round(gp, 2) if gp is not None else None,
+                    "gross_margin": gm,
+                }
+            )
+        if len(items_list) >= 2:
+            items_list.sort(key=lambda x: x["revenue"], reverse=True)
+            out_by_date[dt] = items_list
+
+    is_geo = bool(total_members > 0 and geo_hits / total_members >= 0.5)
+    return is_geo, out_by_date
+
+_LAST_SEC_TS = 0.0
+
+
+def _sec_get(url: str, timeout: int = 20) -> requests.Response:
+    """遵守 SEC EDGAR 10 req/s 限速规则的统一请求出口。"""
+    global _LAST_SEC_TS
+    gap = time.time() - _LAST_SEC_TS
+    if gap < 0.13:
+        time.sleep(0.13 - gap)
+    resp = requests.get(url, headers=SEC_HEADERS, timeout=timeout)
+    _LAST_SEC_TS = time.time()
+    resp.raise_for_status()
+    return resp
+
+
+def _load_json(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _save_json(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _resolve_sec_cik(ticker: str) -> str | None:
+    sym = ticker.split(".")[0].upper().strip()
+    cache = _load_json(SEC_CIK_CACHE_PATH)
+    if sym in cache and cache[sym]:
+        return str(cache[sym]).zfill(10)
+    data = _sec_get(SEC_TICKERS_URL, timeout=20).json()
+    mapping: dict[str, str] = {}
+    for entry in data.values():
+        t = str(entry.get("ticker") or "").upper().strip()
+        c = str(entry.get("cik_str") or "").strip()
+        if t and c:
+            mapping[t] = c.zfill(10)
+    if mapping:
+        _save_json(SEC_CIK_CACHE_PATH, mapping)
+    return mapping.get(sym)
+
+
+def _html_to_lines(raw_html: str) -> list[str]:
+    """将 SEC 8-K/6-K HTML 转为按表格行/段落切分的纯文本行，确保每个 <tr> 完整保留在同一行。"""
+    s = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw_html)
+    # 先把每个 <tr>...</tr> 内部所有标签（含 <td> 里的 <p>/<div>）折叠为同一行，防止单元格换行打断行名与数字
+    def _collapse_tr(m: re.Match[str]) -> str:
+        inner = re.sub(r"<[^>]+>", " ", m.group(1))
+        inner = re.sub(r"\s+", " ", html.unescape(inner)).strip()
+        return f"\n{inner}\n" if inner else "\n"
+
+    s = re.sub(r"(?is)<tr\b[^>]*>(.*?)</tr>", _collapse_tr, s)
+    s = re.sub(r"(?i)</p\s*>|</div\s*>|<br\s*/?>", "\n", s)
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = html.unescape(s)
+    lines = []
+    for ln in s.splitlines():
+        cleaned = re.sub(r"\s+", " ", ln).strip()
+        if cleaned:
+            lines.append(cleaned)
+    return lines
+
+
+def _extract_row_numbers(text: str) -> list[float]:
+    """提取表格行中的数值列表（过滤百分比、括号脚注 (1) 与年份 2020-2030）。"""
+    cleaned = re.sub(r"\(\d\)", " ", text)
+    cleaned = cleaned.replace("$", " ").replace("RMB", " ").replace("US", " ")
+    out: list[float] = []
+    for m in re.finditer(r"(\(?-?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\(?-?\d+\.\d+\)?|\(?-?\d{2,3}\)?)\s*(%?)", cleaned):
+        if m.group(2) == "%":
+            continue
+        tok = m.group(1)
+        neg = tok.startswith("(") and tok.endswith(")")
+        try:
+            v = float(tok.strip("()").replace(",", ""))
+            out.append(-abs(v) if neg else v)
+        except ValueError:
+            continue
+    return out
+
+
+def _detect_sec_unit_divisor(text: str) -> float:
+    low = text.lower()
+    if re.search(r"in\s+(?:rmb\s+|us\$\s+)?thousands|thousand[s]?\)|rmb['’]?000", low):
+        return 100000.0
+    if re.search(r"in\s+(?:rmb\s+|us\$\s+)?millions|million[s]?\)", low):
+        return 100.0
+    if re.search(r"in\s+(?:rmb\s+|us\$\s+)?billions|billion[s]?\)", low):
+        return 0.1
+    return 100.0
+
+
+def _detect_sec_cur_col(lines: list[str], line_idx: int, year: int) -> int:
+    """定位表格行中当期原币（美元或人民币）的列下标。"""
+    ctx = "\n".join(lines[max(0, line_idx - 25) : line_idx + 1])
+    # 1. 中概股升序表（如拼多多/阿里：RMB RMB US$ [可选 Nine Months: RMB RMB US$]），只统计第一个 US$ 之前的 RMB 列数
+    for ln in reversed(lines[max(0, line_idx - 20) : line_idx]):
+        if re.search(r"\d", ln):
+            continue
+        toks = re.findall(r"(?:RMB|US\$|USD)", ln)
+        if len(toks) >= 2 and "RMB" in toks and any(t in ("US$", "USD") for t in toks):
+            first_us = next(k for k, t in enumerate(toks) if t in ("US$", "USD"))
+            rmb_before_us = sum(1 for t in toks[:first_us] if t == "RMB")
+            if rmb_before_us >= 2:
+                return rmb_before_us - 1
+    # 2. 检测 Three Months Ended 上下文中年份是否升序（2025 在 2026 前且含 US$ 换算列）
+    if "RMB" in ctx and "US$" in ctx:
+        pos_prev = ctx.find(str(year - 1))
+        pos_cur = ctx.find(str(year))
+        if pos_prev != -1 and pos_cur != -1 and pos_prev < pos_cur:
+            return 1
+    # 3. 美国本土公司（如 NVDA/TSLA：最新季度在最左侧第 0 列）
+    return 0
+
+
+def _parse_sec_earnings_html(raw_html: str, filing_date: str) -> dict[str, Any] | None:
+    """解析 SEC 8-K/6-K 业绩新闻稿 HTML，提取单季 Non-GAAP 经调整经营利润与经调整净利润（单位：亿原币）。"""
+    lines = _html_to_lines(raw_html)
+    full_head = " ".join(lines[:120])
+    # 必须是包含财务业绩的公告
+    if not re.search(r"Non-GAAP|Adjusted\s+(?:EBITA|operating|net)|Financial\s+Results|Quarter\s+Ended|Three\s+Months\s+Ended", full_head, re.I):
+        return None
+
+    year = int(filing_date[:4])
+    # 尝试识别报告期结束日期（如 "September 30, 2026" / "October 25, 2026"）
+    month_map = {
+        "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6,
+        "july": 7, "august": 8, "september": 9, "october": 10, "november": 11, "december": 12,
+    }
+    period_end: str | None = None
+    m_end = re.search(
+        r"(?:three\s+months|quarter)\s+ended\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),?\s+(\d{4})",
+        " ".join(lines[:80]),
+        re.I,
+    )
+    if m_end:
+        mm = month_map[m_end.group(1).lower()]
+        dd = int(m_end.group(2))
+        yy = int(m_end.group(3))
+        period_end = f"{yy:04d}-{mm:02d}-{dd:02d}"
+        year = yy
+
+    adj_ebit: float | None = None
+    adj_ni: float | None = None
+
+    ebit_re = re.compile(
+        r"^(?:Non-GAAP\s+(?:operating\s+(?:income|profit|loss)(?:/\(loss\))?|(?:income|loss)(?:/\((?:loss|income)\))?\s+from\s+operations)|Adjusted\s+EBITA|Adjusted\s+operating\s+(?:income|profit|loss))\b",
+        re.I,
+    )
+    ni_re = re.compile(
+        r"^(?:Non-GAAP\s+net\s+(?:income|profit|loss)(?:/\((?:loss|income)\))?(?:\s+attributable\s+to\s+ordinary\s+shareholders)?|Adjusted\s+net\s+(?:income|profit|loss)(?:/\((?:loss|income)\))?)\b",
+        re.I,
+    )
+
+    for i, ln in enumerate(lines):
+        if re.search(r"per\s+(?:ADS|share|diluted)|margin|billion|million|\bwas\b|\bwere\b", ln, re.I):
+            continue
+        if adj_ebit is None and ebit_re.match(ln):
+            nums = _extract_row_numbers(ln)
+            if nums:
+                ctx_unit = "\n".join(lines[max(0, i - 35) : i + 1])
+                div = _detect_sec_unit_divisor(ctx_unit)
+                col = _detect_sec_cur_col(lines, i, year)
+                idx = col if col < len(nums) else 0
+                v = round(nums[idx] / div, 2)
+                if re.search(r"\bloss\b", ln, re.I) and not re.search(r"income|profit", ln, re.I) and v > 0:
+                    v = -v
+                adj_ebit = v
+        if adj_ni is None and ni_re.match(ln):
+            nums = _extract_row_numbers(ln)
+            if nums:
+                ctx_unit = "\n".join(lines[max(0, i - 35) : i + 1])
+                div = _detect_sec_unit_divisor(ctx_unit)
+                col = _detect_sec_cur_col(lines, i, year)
+                idx = col if col < len(nums) else 0
+                v = round(nums[idx] / div, 2)
+                if re.search(r"\bloss\b", ln, re.I) and not re.search(r"income|profit", ln, re.I) and v > 0:
+                    v = -v
+                adj_ni = v
+        if adj_ebit is not None and adj_ni is not None:
+            break
+
+    # 顺带提取中概股 6-K 利润表顶部的 "Revenues:" 分业务营收子项（如拼多多 Online marketing / Transaction services）
+    segments: list[dict[str, Any]] = []
+    for i, ln in enumerate(lines):
+        if re.match(r"^Revenues?:?$", ln, re.I):
+            sub_rows: list[tuple[str, float]] = []
+            ctx_unit = "\n".join(lines[max(0, i - 25) : i + 1])
+            div = _detect_sec_unit_divisor(ctx_unit)
+            col = _detect_sec_cur_col(lines, i, year)
+            for j in range(i + 1, min(i + 10, len(lines))):
+                s_ln = lines[j].strip()
+                if re.match(r"^Total\b", s_ln, re.I):
+                    break
+                if re.search(r"billion|million|\bwas\b|\bwere\b|^For\s+the\s+|^Three\s+months|^Six\s+months|^Nine\s+months", s_ln, re.I):
+                    continue
+                m_sub = re.match(r"^[-–•\s]*([A-Za-z][A-Za-z0-9\s,&/\-()]+?)\s+([(\d][\d,\.()]*.*)$", s_ln)
+                if not m_sub:
+                    continue
+                lbl = m_sub.group(1).strip()
+                nums = _extract_row_numbers(m_sub.group(2))
+                if not nums:
+                    continue
+                idx = col if col < len(nums) else 0
+                val = round(nums[idx] / div, 2)
+                if val > 0:
+                    sub_rows.append((_norm_us_seg_name(lbl), val))
+            if len(sub_rows) >= 2:
+                tot_s = sum(v for _, v in sub_rows)
+                if tot_s > 0:
+                    segments = [
+                        {
+                            "item": nm,
+                            "revenue": v,
+                            "pct_of_revenue": round(v / tot_s * 100.0, 1),
+                            "gross_profit": None,
+                            "gross_margin": None,
+                        }
+                        for nm, v in sub_rows
+                    ]
+                break
+
+    if adj_ebit is None and adj_ni is None and not segments:
+        return None
+    return {
+        "period_end": period_end,
+        "filing_date": filing_date,
+        "adjusted_ebit": adj_ebit,
+        "adjusted_net_profit": adj_ni,
+        "segments": segments,
+    }
+
+
+def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = False) -> dict[str, Any]:
+    """从 SEC EDGAR 拉取美股近 3 年 8-K/6-K 业绩新闻稿并解析 Non-GAAP 经调整经营利润与经调整净利润（本地缓存）。"""
+    sym = secucode.split(".")[0].upper().strip()
+    all_cache = _load_json(SEC_CACHE_PATH)
+    stock_cache = dict(all_cache.get(secucode) or {})
+    if stock_cache.get("schema_version") != SEC_SCHEMA_VERSION:
+        stock_cache = {"schema_version": SEC_SCHEMA_VERSION}
+    parsed_by_acc: dict[str, dict[str, Any]] = dict(stock_cache.get("by_acc") or {})
+
+    cik = stock_cache.get("cik") or _resolve_sec_cik(sym)
+    if not cik:
+        return {"by_filing": [], "announcements": []}
+
+    cutoff = f"{datetime.now().year - years}-01-01"
+    try:
+        sub = _sec_get(SEC_SUBMISSIONS_URL.format(cik=cik), timeout=20).json()
+        rec = sub.get("filings", {}).get("recent", {})
+    except Exception:
+        return load_sec_cached_metrics(secucode)
+
+    forms = rec.get("form") or []
+    fdates = rec.get("filingDate") or []
+    accs = rec.get("accessionNumber") or []
+    items_list = rec.get("items") or [[] for _ in forms]
+
+    # 筛选业绩发布 8-K (Item 2.02) 或中概股 6-K（最多扫描最近 28 份候选）
+    candidates: list[tuple[str, str, str]] = []
+    for form, fdate, acc, items in zip(forms, fdates, accs, items_list):
+        if fdate < cutoff:
+            break
+        if form == "8-K" and "2.02" in (items or []):
+            candidates.append((form, fdate, acc))
+        elif form == "6-K":
+            candidates.append((form, fdate, acc))
+        if len(candidates) >= 28:
+            break
+
+    changed = False
+    for form, fdate, acc in candidates:
+        if acc in parsed_by_acc and not force:
+            continue
+        acc_nd = acc.replace("-", "")
+        cik_int = int(cik)
+        try:
+            idx_json = _sec_get(f"{SEC_ARCHIVES_BASE}/{cik_int}/{acc_nd}/index.json", timeout=15).json()
+            files = [it["name"] for it in idx_json.get("directory", {}).get("item", []) if it.get("name", "").lower().endswith((".htm", ".html"))]
+            # 优先匹配业绩新闻稿 Exhibit（ex99-1 / pr / er）
+            target_file = None
+            for pat in (r"ex99[-_]?1", r"99[-_]?1", r"pr\.htm", r"er\.htm", r"press"):
+                for fn in files:
+                    if "index" in fn.lower():
+                        continue
+                    if re.search(pat, fn, re.I):
+                        target_file = fn
+                        break
+                if target_file:
+                    break
+            if not target_file:
+                parsed_by_acc[acc] = {"skipped": True, "filing_date": fdate, "form": form}
+                changed = True
+                continue
+            doc_url = f"{SEC_ARCHIVES_BASE}/{cik_int}/{acc_nd}/{target_file}"
+            raw_html = _sec_get(doc_url, timeout=20).text
+            parsed = _parse_sec_earnings_html(raw_html, fdate)
+            if parsed:
+                parsed["form"] = form
+                parsed["url"] = doc_url
+                parsed_by_acc[acc] = parsed
+            else:
+                parsed_by_acc[acc] = {"skipped": True, "filing_date": fdate, "form": form}
+            changed = True
+        except Exception:
+            continue
+
+    # 额外拉取近 6 份 10-Q 的 FilingSummary.xml -> R*.htm，提取单季 Segment（分业务）与 Region（分地区）
+    seg_by_date: dict[str, list[dict[str, Any]]] = dict(stock_cache.get("seg_by_date") or {})
+    reg_by_date: dict[str, list[dict[str, Any]]] = dict(stock_cache.get("reg_by_date") or {})
+    parsed_10q: dict[str, bool] = dict(stock_cache.get("parsed_10q") or {})
+
+    # 将 6-K/8-K 中提取出的分业务营收子项写入 seg_by_date（覆盖中概股如拼多多）
+    for rec in parsed_by_acc.values():
+        pe = rec.get("period_end")
+        segs = rec.get("segments")
+        if pe and segs and (pe not in seg_by_date or force):
+            seg_by_date[pe] = segs
+
+    q10_candidates = [
+        (fdate, acc)
+        for form, fdate, acc in zip(forms, fdates, accs)
+        if form == "10-Q" and fdate >= cutoff
+    ][:6]
+
+    for fdate, acc in q10_candidates:
+        if acc in parsed_10q and not force:
+            continue
+        acc_nd = acc.replace("-", "")
+        cik_int = int(cik)
+        try:
+            xml_bytes = _sec_get(f"{SEC_ARCHIVES_BASE}/{cik_int}/{acc_nd}/FilingSummary.xml", timeout=15).content
+            root = ET.fromstring(xml_bytes)
+            r_targets: list[tuple[int, str, str]] = []
+            for rep in root.findall(".//Report"):
+                sn = (rep.findtext("ShortName") or "").strip()
+                hf = (rep.findtext("HtmlFileName") or "").strip()
+                if not hf or not hf.lower().endswith(".htm"):
+                    continue
+                low_sn = sn.lower()
+                if any(b in low_sn for b in ("narrative", "deferred revenue", "additional information", "tables", "warranty", "performance obligation")):
+                    continue
+                if re.search(r"disaggregat.*(?:net\s+sales|revenue)", low_sn):
+                    r_targets.append((1, sn, hf))
+                elif re.search(r"schedule\s+of\s+(?:reportable\s+segments|total\s+revenues.*reportable\s+segment)|information\s+by\s+reportable\s+segment", low_sn):
+                    r_targets.append((2, sn, hf))
+                elif re.search(r"revenues?\s+by\s+geographic|geographic\s+area.*details", low_sn):
+                    r_targets.append((3, sn, hf))
+            r_targets.sort(key=lambda x: x[0])
+            for _, sn, hf in r_targets[:3]:
+                raw_r = _sec_get(f"{SEC_ARCHIVES_BASE}/{cik_int}/{acc_nd}/{hf}", timeout=15).text
+                is_geo, dt_map = _parse_sec_r_table(raw_r)
+                if not dt_map:
+                    continue
+                target_dict = reg_by_date if (is_geo or "geographic" in sn.lower()) else seg_by_date
+                for dt, items in dt_map.items():
+                    if dt not in target_dict or force:
+                        target_dict[dt] = items
+            parsed_10q[acc] = True
+            changed = True
+        except Exception:
+            continue
+
+    if changed or force:
+        stock_cache["cik"] = cik
+        stock_cache["by_acc"] = parsed_by_acc
+        stock_cache["seg_by_date"] = seg_by_date
+        stock_cache["reg_by_date"] = reg_by_date
+        stock_cache["parsed_10q"] = parsed_10q
+        stock_cache["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        all_cache[secucode] = stock_cache
+        _save_json(SEC_CACHE_PATH, all_cache)
+
+    return _build_sec_output(parsed_by_acc, seg_by_date, reg_by_date)
+
+
+def load_sec_cached_metrics(secucode: str) -> dict[str, Any]:
+    """零网络读取本地 SEC 8-K/6-K/10-Q 解析缓存。"""
+    all_cache = _load_json(SEC_CACHE_PATH)
+    stock_cache = all_cache.get(secucode) or {}
+    parsed_by_acc = stock_cache.get("by_acc") or {}
+    seg_by_date = stock_cache.get("seg_by_date") or {}
+    reg_by_date = stock_cache.get("reg_by_date") or {}
+    if not parsed_by_acc and not seg_by_date and not reg_by_date:
+        return {"by_filing": [], "announcements": [], "seg_by_date": {}, "reg_by_date": {}}
+    return _build_sec_output(parsed_by_acc, seg_by_date, reg_by_date)
+
+
+def _build_sec_output(
+    parsed_by_acc: dict[str, dict[str, Any]],
+    seg_by_date: dict[str, list[dict[str, Any]]] | None = None,
+    reg_by_date: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    valid: list[dict[str, Any]] = []
+    anns: list[dict[str, Any]] = []
+    for acc, rec in sorted(parsed_by_acc.items(), key=lambda kv: str(kv[1].get("filing_date") or ""), reverse=True):
+        if rec.get("skipped"):
+            continue
+        if rec.get("adjusted_ebit") is None and rec.get("adjusted_net_profit") is None:
+            continue
+        valid.append(rec)
+        anns.append(
+            {
+                "period_id": rec.get("period_end") or rec.get("filing_date") or acc,
+                "title": f"SEC {rec.get('form', '8-K')} Earnings Release ({rec.get('filing_date', '')})",
+                "date_time": rec.get("filing_date") or "",
+                "url": rec.get("url") or "",
+            }
+        )
+    return {
+        "by_filing": valid,
+        "announcements": anns[:12],
+        "seg_by_date": seg_by_date or {},
+        "reg_by_date": reg_by_date or {},
+    }

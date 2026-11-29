@@ -53,6 +53,7 @@ $capitalScript = Join-Path $srcDir "market_capital_risk_appetite.py"
 $fearGreedScript = Join-Path $srcDir "market_fear_greed.py"
 $equityBondScript = Join-Path $srcDir "market_hs300_equity_bond.py"
 $buffettScript = Join-Path $srcDir "market_buffett_index.py"
+$m1m2Script = Join-Path $srcDir "market_m1_m2.py"
 $dashboardScript = Join-Path $srcDir "market_sentiment_dashboard.py"
 $watchlistServerScript = Join-Path $srcDir "market_watchlist_server.py"
 $turnoverPath = Join-Path $dataDir "hs_a_share_turnover.csv"
@@ -186,11 +187,12 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
-# 刷新恐惧贪婪指数、股债利差与中国巴菲特指数，单项失败时沿用已有缓存
+# 刷新恐惧贪婪指数、巴菲特指数、股债利差与M1/M2货币供应，单项失败时沿用已有缓存
 $optionalModules = @(
     @{ Name = "恐惧贪婪指数"; Script = $fearGreedScript },
+    @{ Name = "中国巴菲特指数"; Script = $buffettScript },
     @{ Name = "沪深300/中证500股债利差"; Script = $equityBondScript },
-    @{ Name = "中国巴菲特指数"; Script = $buffettScript }
+    @{ Name = "M1/M2货币供应与剪刀差"; Script = $m1m2Script }
 )
 foreach ($module in $optionalModules) {
     Write-Host "正在刷新$($module.Name)..." -ForegroundColor Cyan
