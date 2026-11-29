@@ -1,0 +1,16 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+market-dashboard/.venv/
+
+# Runtime caches, SQLite DBs, and generated dashboard HTMLs
+market-dashboard/data/*
+!market-dashboard/data/.gitkeep
+
+.dashboard_opened
+.dashboard_startup_failed
+market-dashboard/.dashboard_opened
+market-dashboard/.dashboard_startup_failed

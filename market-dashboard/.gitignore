@@ -1,0 +1,11 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+
+# 运行时数据缓存、数据库与生成的看板页面
+data/*
+!data/.gitkeep
+
+.dashboard_opened
+.dashboard_startup_failed
