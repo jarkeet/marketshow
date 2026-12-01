@@ -272,8 +272,10 @@ def _html_to_lines(raw_html: str) -> list[str]:
 
 
 def _extract_row_numbers(text: str) -> list[float]:
-    """提取表格行中的数值列表（过滤百分比、括号脚注 (1) 与年份 2020-2030）。"""
+    """提取表格行中的数值列表（过滤百分比、括号脚注 (1)，兼容括号内空格如 '(2,776.1 )'）。"""
     cleaned = re.sub(r"\(\d\)", " ", text)
+    cleaned = re.sub(r"\(\s+", "(", cleaned)
+    cleaned = re.sub(r"\s+\)", ")", cleaned)
     cleaned = cleaned.replace("$", " ").replace("RMB", " ").replace("US", " ")
     out: list[float] = []
     for m in re.finditer(r"(\(?-?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\(?-?\d+\.\d+\)?|\(?-?\d{2,3}\)?)\s*(%?)", cleaned):
@@ -302,7 +304,6 @@ def _detect_sec_unit_divisor(text: str) -> float:
 
 def _detect_sec_cur_col(lines: list[str], line_idx: int, year: int) -> int:
     """定位表格行中当期原币（美元或人民币）的列下标。"""
-    ctx = "\n".join(lines[max(0, line_idx - 25) : line_idx + 1])
     # 1. 中概股升序表（如拼多多/阿里：RMB RMB US$ [可选 Nine Months: RMB RMB US$]），只统计第一个 US$ 之前的 RMB 列数
     for ln in reversed(lines[max(0, line_idx - 20) : line_idx]):
         if re.search(r"\d", ln):
@@ -313,13 +314,18 @@ def _detect_sec_cur_col(lines: list[str], line_idx: int, year: int) -> int:
             rmb_before_us = sum(1 for t in toks[:first_us] if t == "RMB")
             if rmb_before_us >= 2:
                 return rmb_before_us - 1
-    # 2. 检测 Three Months Ended 上下文中年份是否升序（2025 在 2026 前且含 US$ 换算列）
-    if "RMB" in ctx and "US$" in ctx:
-        pos_prev = ctx.find(str(year - 1))
-        pos_cur = ctx.find(str(year))
-        if pos_prev != -1 and pos_cur != -1 and pos_prev < pos_cur:
-            return 1
-    # 3. 美国本土公司（如 NVDA/TSLA：最新季度在最左侧第 0 列）
+    # 2. 仅在紧邻的表头单行同时出现 year-1 与 year 且为升序时返回对应列（避免被正文段落误导）
+    for ln in reversed(lines[max(0, line_idx - 12) : line_idx]):
+        if len(ln) > 120:
+            continue
+        pos_prev = ln.find(str(year - 1))
+        pos_cur = ln.find(str(year))
+        if pos_prev != -1 and pos_cur != -1:
+            if pos_prev < pos_cur:
+                yrs = re.findall(r"\b20\d{2}\b", ln)
+                return max(0, min(len(yrs) - 1, 2))
+            return 0
+    # 3. 默认最新季度在最左侧第 0 列（如 NVDA / TSLA / NIO 首页摘要表）
     return 0
 
 
@@ -354,11 +360,15 @@ def _parse_sec_earnings_html(raw_html: str, filing_date: str) -> dict[str, Any] 
     adj_ni: float | None = None
 
     ebit_re = re.compile(
-        r"^(?:Non-GAAP\s+(?:operating\s+(?:income|profit|loss)(?:/\(loss\))?|(?:income|loss)(?:/\((?:loss|income)\))?\s+from\s+operations)|Adjusted\s+EBITA|Adjusted\s+operating\s+(?:income|profit|loss))\b",
+        r"^(?:Non-GAAP\s+(?:operating\s+(?:income|profit|loss)(?:/\(loss\))?|(?:income|profit|loss)(?:/\((?:loss|income|profit)\))?\s+from\s+operations)"
+        r"|Adjusted\s+EBITA"
+        r"|Adjusted\s+operating\s+(?:income|profit|loss)(?:/\(loss\))?"
+        r"|Adjusted\s+(?:profit|income|loss)(?:/\((?:loss|profit|income)\))?\s+from\s+operations)\b",
         re.I,
     )
     ni_re = re.compile(
-        r"^(?:Non-GAAP\s+net\s+(?:income|profit|loss)(?:/\((?:loss|income)\))?(?:\s+attributable\s+to\s+ordinary\s+shareholders)?|Adjusted\s+net\s+(?:income|profit|loss)(?:/\((?:loss|income)\))?)\b",
+        r"^(?:Non-GAAP\s+net\s+(?:income|profit|loss)(?:/\((?:loss|income|profit)\))?(?:\s+attributable\s+to\s+ordinary\s+shareholders)?"
+        r"|Adjusted\s+net\s+(?:income|profit|loss)(?:/\((?:loss|income|profit)\))?)\b",
         re.I,
     )
 
@@ -466,7 +476,7 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
     accs = rec.get("accessionNumber") or []
     items_list = rec.get("items") or [[] for _ in forms]
 
-    # 筛选业绩发布 8-K (Item 2.02) 或中概股 6-K（最多扫描最近 28 份候选）
+    # 筛选业绩发布 8-K (Item 2.02) 或中概股 6-K（中概股含月度交付公告，放宽至 75 份，命中 12 份有效财报即提前结束）
     candidates: list[tuple[str, str, str]] = []
     for form, fdate, acc, items in zip(forms, fdates, accs, items_list):
         if fdate < cutoff:
@@ -475,12 +485,17 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
             candidates.append((form, fdate, acc))
         elif form == "6-K":
             candidates.append((form, fdate, acc))
-        if len(candidates) >= 28:
+        if len(candidates) >= 75:
             break
 
     changed = False
+    valid_hits = 0
     for form, fdate, acc in candidates:
+        if valid_hits >= 12:
+            break
         if acc in parsed_by_acc and not force:
+            if not parsed_by_acc[acc].get("skipped"):
+                valid_hits += 1
             continue
         acc_nd = acc.replace("-", "")
         cik_int = int(cik)
@@ -509,6 +524,7 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
                 parsed["form"] = form
                 parsed["url"] = doc_url
                 parsed_by_acc[acc] = parsed
+                valid_hits += 1
             else:
                 parsed_by_acc[acc] = {"skipped": True, "filing_date": fdate, "form": form}
             changed = True

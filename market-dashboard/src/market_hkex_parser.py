@@ -350,8 +350,10 @@ def _detect_en_unit_divisor(text: str) -> float:
 
 
 def _extract_table_numbers(block: str) -> list[float]:
-    """从表格行片段提取主数值列表（跳过百分比、括号脚注 (1)/(2) 与单个数字脚注）。"""
+    """从表格行片段提取主数值列表（跳过百分比、括号脚注 (1)/(2) 与单个数字脚注，兼容括号内空格）。"""
     cleaned = re.sub(r"\(\d\)", " ", block)
+    cleaned = re.sub(r"\(\s+", "(", cleaned)
+    cleaned = re.sub(r"\s+\)", ")", cleaned)
     out: list[float] = []
     for m in re.finditer(r"(\(?-?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\(?-?\d+\.\d+\)?|\(?-?\d{2,3}\)?)\s*(%?)", cleaned):
         if m.group(2) == "%":
@@ -508,7 +510,8 @@ def _parse_en_hkex_pdf(pdf_url: str, year: int, quarter: int) -> dict[str, Any]:
     )
     adj_ebit_re = re.compile(
         r"^(?:Adjusted\s+EBITA|Non-IFRS\s+operating\s+(?:profit|income|loss)(?:/\(loss\))?"
-        r"|Non-GAAP\s+(?:operating\s+(?:profit|income|loss)(?:/\(loss\))?|(?:income|loss)(?:/\((?:loss|income)\))?\s+from\s+operations))\b",
+        r"|Non-GAAP\s+(?:operating\s+(?:profit|income|loss)(?:/\(loss\))?|(?:income|profit|loss)(?:/\((?:loss|income|profit)\))?\s+from\s+operations)"
+        r"|Adjusted\s+(?:profit|income|loss)(?:/\((?:loss|profit|income)\))?\s+from\s+operations)\b",
         re.I,
     )
 
@@ -529,20 +532,22 @@ def _parse_en_hkex_pdf(pdf_url: str, year: int, quarter: int) -> dict[str, Any]:
             elif re.search(r"Six\s+months\s+ended|Nine\s+months\s+ended|Year\s+ended", line, re.I):
                 cur_scope = "cum"
 
+            eb_line = line.strip()
+            eb_block = eb_line if _extract_table_numbers(eb_line) else " ".join(lines[i : min(i + 2, len(lines))]).strip()
             if (
                 cur_scope == "q"
                 and adj_ebit_q is None
-                and adj_ebit_re.match(line.strip())
-                and not re.search(r"margin|billion|million|\bwas\b|\bwere\b|per\s+(?:ADS|share)", line, re.I)
+                and adj_ebit_re.match(eb_block)
+                and not re.search(r"margin|billion|million|\bwas\b|\bwere\b|per\s+(?:ADS|share)", eb_block, re.I)
             ):
-                eb_nums = _extract_table_numbers(line)
+                eb_nums = _extract_table_numbers(eb_block)
                 if eb_nums:
                     eb_idx = col_idx if col_idx < len(eb_nums) else 0
                     eb_v = round(eb_nums[eb_idx] / div, 2)
-                    if re.search(r"\bloss\b", line, re.I) and not re.search(r"profit|income|ebita", line, re.I) and eb_v > 0:
+                    if re.search(r"\bloss\b", eb_block, re.I) and not re.search(r"profit|income|ebita", eb_block, re.I) and eb_v > 0:
                         eb_v = -eb_v
                     adj_ebit_q = eb_v
-                    adj_ebit_kind = "ebita" if re.search(r"ebita", line, re.I) else "non_ifrs_op"
+                    adj_ebit_kind = "ebita" if re.search(r"ebita", eb_block, re.I) else "non_ifrs_op"
 
             if (
                 adj_re.search(line)

@@ -114,7 +114,7 @@ METRIC_SPECS: list[dict[str, Any]] = [
     {"key": "rd_expense", "label": "研发费用", "unit": "亿元", "is_ratio": False, "indent": 1, "bold": False},
     {"key": "sales_expense", "label": "销售费用", "unit": "亿元", "is_ratio": False, "indent": 1, "bold": False},
     {"key": "admin_expense", "label": "一般行政费用", "unit": "亿元", "is_ratio": False, "indent": 1, "bold": False},
-    {"key": "fair_value_change", "label": "公允价值变动", "unit": "亿元", "is_ratio": False, "indent": 0, "bold": False},
+    {"key": "fair_value_change", "label": "公允价值变动(Fair Value & Inv)", "unit": "亿元", "is_ratio": False, "indent": 0, "bold": False},
     {"key": "operating_profit", "label": "经营利润", "unit": "亿元", "is_ratio": False, "indent": 0, "bold": True},
     {"key": "ebit_margin", "label": "经营利润率", "unit": "%", "is_ratio": True, "indent": 0, "bold": False},
     {"key": "adjusted_ebit", "label": "经调整经营利润（Non-GAAP EBIT/EBITA）", "unit": "亿元", "is_ratio": False, "indent": 0, "bold": True},
@@ -352,7 +352,7 @@ def _fetch_hk_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any]], s
         sales = abs(sales) if sales is not None else None
         admin = abs(admin) if admin is not None else None
 
-        fv = _pick_first(
+        fv_reval = _pick_first(
             im,
             (
                 "重估盈余",
@@ -361,6 +361,10 @@ def _fetch_hk_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any]], s
                 "按公允价值计入损益之投资公允价值变动",
             ),
         )
+        fv_int = _pick_first(im, ("利息收入", "利息及投资收益"))
+        fv_inv = _pick_first(im, ("投资收益", "权益性投资损益"))
+        fv_parts = [x for x in (fv_reval, fv_int, fv_inv) if x is not None]
+        fv = sum(fv_parts) if fv_parts else None
         op_profit = _pick_first(im, ("经营溢利", "营运溢利", "营业利润"))
         ebt = _pick_first(im, ("除税前溢利", "持续经营业务税前利润", "税前利润"))
         interest_exp = _pick_first(im, ("融资成本", "利息支出", "财务费用"))
@@ -451,7 +455,15 @@ def _fetch_us_periods(secucode: str) -> tuple[list[dict[str, Any]], list[dict[st
         rd = abs(rd) if rd is not None else None
         sales = abs(sales) if sales is not None else None
         admin = abs(admin) if admin is not None else None
-        fv = _pick_first(im, ("公允价值变动", "公允价值变动损益"))
+        fv_reval = _pick_first(im, ("公允价值变动", "公允价值变动损益"))
+        fv_int = _pick_first(im, ("利息收入", "利息及投资收益"))
+        fv_inv = _pick_first(im, ("投资收益", "权益性投资损益"))
+        fv_parts = [x for x in (fv_reval, fv_int, fv_inv) if x is not None]
+        if fv_parts:
+            fv = sum(fv_parts)
+        else:
+            # 苹果、英伟达等将利息及投资收益合并列报在「其他收入(支出)」
+            fv = _pick_first(im, ("其他收入(支出)",))
         op_profit = _pick_first(im, ("营业利润", "经营利润", "经营溢利"))
         ebt = _pick_first(im, ("持续经营税前利润", "税前利润", "除税前溢利"))
         interest_exp = _pick_first(im, ("利息支出", "融资成本"))
@@ -533,7 +545,7 @@ def _fetch_a_share_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any
     """拉取 A 股近 5 年累计利润表与现金流量表并标准化为统一字段（单位：亿元）。"""
     inc_cols = (
         "REPORT_DATE,TOTAL_OPERATE_INCOME,OPERATE_INCOME,OPERATE_COST,"
-        "RESEARCH_EXPENSE,SALE_EXPENSE,MANAGE_EXPENSE,FAIRVALUE_CHANGE_INCOME,"
+        "RESEARCH_EXPENSE,SALE_EXPENSE,MANAGE_EXPENSE,FAIRVALUE_CHANGE_INCOME,INVEST_INCOME,"
         "OPERATE_PROFIT,TOTAL_PROFIT,FE_INTEREST_EXPENSE,NETPROFIT,PARENT_NETPROFIT,DEDUCT_PARENT_NETPROFIT"
     )
     cf_cols = "REPORT_DATE,NETCASH_OPERATE,CONSTRUCT_LONG_ASSET"
@@ -557,7 +569,10 @@ def _fetch_a_share_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any
         rd = _to_yi(r.get("RESEARCH_EXPENSE"))
         sales = _to_yi(r.get("SALE_EXPENSE"))
         admin = _to_yi(r.get("MANAGE_EXPENSE"))
-        fv = _to_yi(r.get("FAIRVALUE_CHANGE_INCOME"))
+        fv_reval = _to_yi(r.get("FAIRVALUE_CHANGE_INCOME"))
+        fv_inv = _to_yi(r.get("INVEST_INCOME"))
+        fv_parts = [x for x in (fv_reval, fv_inv) if x is not None]
+        fv = sum(fv_parts) if fv_parts else None
         op_profit = _to_yi(r.get("OPERATE_PROFIT"))
         ebt = _to_yi(r.get("TOTAL_PROFIT"))
         int_raw = _to_yi(r.get("FE_INTEREST_EXPENSE"))
@@ -1045,7 +1060,7 @@ def _build_wrapup_sections(
         _make_sub_row("占营收比 (% of revenue)", lambda p: _pct_rev(p, "admin_expense")),
         _make_metric_row("研发费用 (R&D Expenses)", "rd_expense", bold=False),
         _make_sub_row("占营收比 (% of revenue)", lambda p: _pct_rev(p, "rd_expense")),
-        _make_metric_row("公允价值变动 (Fair Value)", "fair_value_change", bold=False),
+        _make_metric_row("公允价值变动(Fair Value & Inv)", "fair_value_change", bold=False),
         _make_sub_row("占营收比 (% of revenue)", lambda p: _pct_rev(p, "fair_value_change")),
         _make_metric_row("经营利润 (Operating Profit)", "operating_profit", bold=True),
         _make_sub_row("yoy", lambda p: _yoy_pct(p, "operating_profit")),
@@ -1274,6 +1289,28 @@ def build_financial_tracker_payload(
                                     for mk in ("operating_cash_flow", "capex", "free_cash_flow"):
                                         if hk_p["metrics"].get(mk) is None and p_us["metrics"].get(mk) is not None:
                                             hk_p["metrics"][mk] = p_us["metrics"][mk]
+                    # 若对应美股已有本地 SEC 6-K 缓存，优先作为 Non-GAAP OI / Adjusted NI 交叉源（兼容港股 PDF 换行及年报 Q4/FY 混排）
+                    us_sec_cached = load_sec_cached_metrics(us_secucode)
+                    for rec in us_sec_cached.get("by_filing") or []:
+                        pe, fd = rec.get("period_end"), rec.get("filing_date")
+                        matched_hk = None
+                        if pe:
+                            matched_hk = next((x for x in quarters if x["report_date"] == pe), None)
+                        if matched_hk is None and fd:
+                            try:
+                                dt_fd = datetime.strptime(fd, "%Y-%m-%d")
+                                for qp in reversed(quarters):
+                                    delta = (dt_fd - datetime.strptime(qp["report_date"], "%Y-%m-%d")).days
+                                    if 10 <= delta <= 95:
+                                        matched_hk = qp
+                                        break
+                            except Exception:
+                                pass
+                        if matched_hk is not None:
+                            if matched_hk["metrics"].get("adjusted_ebit") is None and rec.get("adjusted_ebit") is not None:
+                                matched_hk["metrics"]["adjusted_ebit"] = _round2(rec["adjusted_ebit"])
+                            if matched_hk["metrics"].get("adjusted_net_profit") is None and rec.get("adjusted_net_profit") is not None:
+                                matched_hk["metrics"]["adjusted_net_profit"] = _round2(rec["adjusted_net_profit"])
                 except Exception:
                     pass
         else:
