@@ -15,9 +15,15 @@
     <header class="etf-header">
       <div>
         <h1>汪汪队ETF买盘</h1>
-        <p>“汪汪队”是市场对国家队资金的俗称。用宽基 ETF 的成交变化观察买卖动向。</p>
+        <p>跟踪宽基 ETF 同步放量、价格反应和份额披露，供核验资金动向。</p>
       </div>
-      <label class="etf-select">交易日 <select id="etf-day" aria-label="交易日"><option value="">跟随最新</option></select></label>
+      <div class="etf-date-controls">
+        <label class="etf-select">交易日 <select id="etf-day" aria-label="交易日"><option value="">跟随最新</option></select></label>
+        <form class="etf-select" id="etf-date-picker">
+          <label class="etf-select">指定日期 <input id="etf-history-date" type="date" required></label>
+          <button type="submit">查看</button>
+        </form>
+      </div>
     </header>
 
     <div class="etf-status" id="etf-status" role="status">正在读取行情…</div>
@@ -27,27 +33,28 @@
       </div>
       <div class="etf-verdict-result">
         <h2 id="etf-verdict-heading" aria-live="polite">正在分析盘面</h2>
-        <div class="etf-verdict-points" aria-live="polite"><strong id="etf-verdict-score">—</strong><span> / 100 分</span></div>
-      </div>
-      <div class="etf-verdict-meter" id="etf-verdict-meter" role="meter" aria-label="主池买卖力度"
-           aria-valuemin="0" aria-valuemax="100" hidden>
-        <div class="etf-verdict-scale"><i aria-hidden="true"></i></div>
-        <div class="etf-verdict-axis" aria-hidden="true"><span>0 卖出</span><span>50 看不清</span><span>买入 100</span></div>
+        <div class="etf-verdict-strength" aria-live="polite"><span>最高 5 分钟放量 </span><strong id="etf-verdict-multiple">—</strong></div>
       </div>
       <p id="etf-verdict-text"></p>
       <dl id="etf-verdict-metrics" class="etf-verdict-metrics"></dl>
-      <p id="etf-verdict-meta" class="etf-verdict-meta"></p>
-      <section class="etf-verdict-guide" aria-labelledby="etf-verdict-guide">
-        <h3 id="etf-verdict-guide">今日结论如何评分</h3>
-        <ul>
-          <li><strong>0–20 分</strong>　明显卖出</li>
-          <li><strong>21–40 分</strong>　偏卖出</li>
-          <li><strong>41–59 分</strong>　看不清</li>
-          <li><strong>60–79 分</strong>　偏买入</li>
-          <li><strong>80–100 分</strong>　明显买入</li>
-        </ul>
-        <p>以 50 分为中点，按主池净买卖方向加减。主动净额占比达到 20% 计满 30 分，同向与反向指数的数量差最多影响 10 分，成交放大到 2 倍计满 10 分。对照池行情用于辅助解读。</p>
-        <p>净额占比至少 5%、至少 3 个指数同向且多于反向，才进入偏买入或偏卖出。明显档还要求净额占比至少 12%、至少 4 个指数同向且成交放大至少 1.50 倍。行情过期、覆盖不足或收盘数据尚未核对时，显示「看不清」并留空分数。</p>
+      <dl id="etf-verdict-evidence" class="etf-verdict-evidence" hidden></dl>
+      <section class="etf-sustained" id="etf-sustained" aria-labelledby="etf-sustained-heading" hidden>
+        <div class="etf-sustained-heading">
+          <h3 id="etf-sustained-heading">持续放量时段</h3>
+          <small>连续两窗达标起算一段</small>
+        </div>
+        <table id="etf-sustained-table" aria-labelledby="etf-sustained-heading" hidden>
+          <thead><tr><th scope="col">时段</th><th scope="col">成交额</th><th scope="col">同期倍数</th><th scope="col">5 分钟峰值</th></tr></thead>
+          <tbody id="etf-sustained-rows"></tbody>
+        </table>
+        <p id="etf-sustained-empty" hidden>暂无符合条件的时段。</p>
+      </section>
+      <section class="etf-verdict-guide" aria-labelledby="etf-verdict-guide-heading">
+        <h3 id="etf-verdict-guide-heading">疑似国家队动作与买卖方向怎么算</h3>
+        <p id="etf-verdict-breakdown" hidden></p>
+        <p>累计比近 30 日同期均值，5 分钟比历史同一时段中位数。2 倍起计，持续看达标占比和连续时长，广度看达标窗平均放量只数。</p>
+        <p>放量强度按成交指标的历史分位判断。买卖方向另看量价配合：至少两个放量窗口价格偏涨，这些窗口占全部放量窗口超额成交的比例达到 55%，且比偏跌窗口的占比高至少 20 个百分点，才判为价格偏买。有同窗内外盘数据时再核对方向。</p>
+        <p>大额买盘也可能被卖盘抵消。尾盘放量提示值得观察的资金活动，交易者身份需用公开披露核验。</p>
       </section>
     </section>
 
@@ -69,7 +76,7 @@
         <p class="etf-chart-meta" id="etf-chart-meta"></p>
       </section>
       <section class="etf-panel" aria-labelledby="events-heading">
-        <div class="etf-panel-heading"><div><h2 id="events-heading">放量事件</h2><p>按指数聚合，可点击回看。</p></div></div>
+        <div class="etf-panel-heading"><div><h2 id="events-heading">放量事件</h2><p>点击重点窗口或指数事件回看。</p></div></div>
         <div class="etf-events" id="etf-events"><p class="etf-empty">正在读取…</p></div>
       </section>
     </div>
@@ -164,7 +171,7 @@
           <label class="etf-select">范围
             <select id="etf-filter" aria-label="监测范围">
               <option value="">全部 30 只</option><option value="main">主预警</option><option value="history">历史持仓观察</option>
-              <option value="control">市场对照</option><option value="theme">央企主题</option>
+              <option value="theme">央企主题</option>
             </select>
           </label>
           <label class="etf-select">排序
@@ -184,9 +191,17 @@
       <details class="etf-method">
         <summary>预警口径和数据来源</summary>
         <p>腾讯财经提供实时行情和分钟数据，东方财富提供整 5 分钟参考历史。基线使用过去最多 60 个交易日的同一时点，至少需要 30 个可用样本。滚动基线样本不足时，整 5 分钟参考基线只在对应时点触发。</p>
-        <p>今日结论使用 19 只主池 ETF。主动净买额按每只 ETF 的（外盘量减内盘量）占总成交量的比例乘以当日成交额，再加总。收盘后，用 15:00 的收盘价和累计成交额核对方向快照。放量倍数仍比较相同产品、相同完整连续竞价时段的历史成交额中位数。分钟回放单列 14:57 至 15:00 收盘段。各档门槛见<a href="#etf-verdict-guide">今日结论评级说明</a>。</p>
+        <p>主池跟踪 19 只 ETF。主动净额由内外盘推算，有原始快照时单独显示。评级跳过可能混入集合竞价的开收盘窗口。分钟回放单列 14:57 至 15:00 收盘段。详见<a href="#etf-verdict-guide-heading">买卖迹象说明</a>。</p>
         <p>份额来自沪深交易所，以上一交易日正式披露为准。缺少相邻披露或单日变动达到 35% 时，页内标记缺口或异动，汇总留空。份额变化受全体投资者申赎影响。参考规模按已披露份额乘以页面最新价估算。</p>
         <p>单品达到历史 P95、同期中位数 2 倍和产品金额门槛时记为放量。同指数至少两只同时触发且同一批产品合计达到历史 P99 时升级为组级事件。公开持仓证据按报告期展示，盘中放量事件的买方待核验。</p>
+      </details>
+      <details class="etf-method" id="etf-action-rules">
+        <summary>疑似国家队动作 · 四档判定规则</summary>
+        <p><strong>动作明显</strong>　满足任一条件即可。① 主池连续两个或更多 5 分钟窗口跨指数同步放量。② 在 14:30–14:55 的任一完整 5 分钟窗口，单只主池 ETF 成交额达到历史同期中位数的 5 倍，比中位数多出至少 1 亿元，且超过历史同期第 95 百分位。尾盘条件可独立触发。</p>
+        <p><strong>略有动作</strong>　出现跨指数同步放量，但没有连续两窗达标；或模型识别到连续至少 15 分钟温和放量走弱，同窗内外盘也偏卖。</p>
+        <p><strong>看不清</strong>　出现主池放量，但现有证据仍不足以触发上述两档。可比行情或历史样本不足时也显示此档。</p>
+        <p><strong>无动作</strong>　可比样本充足，已覆盖时段内未触发上述异动条件。</p>
+        <p>跨指数同步放量指同一窗口内，主池总成交额达到历史同期中位数的 2 倍，且至少 4 只 ETF 各自达到同期中位数的 2 倍及产品金额门槛，合计覆盖至少 2 个指数。买卖方向另行判断，资金身份需用公开披露核验。</p>
       </details>
     </section>
   </main>

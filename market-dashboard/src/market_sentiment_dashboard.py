@@ -103,15 +103,18 @@ def build_daily_sentiment(
     if intraday_path.exists():
         intraday = pd.read_csv(intraday_path, parse_dates=["date"])
         if not intraday.empty and "snapshot_time" in intraday:
-            snapshot_time = pd.to_datetime(intraday.snapshot_time.iloc[-1], errors="coerce")
-            row_date = pd.to_datetime(intraday.date.iloc[-1], errors="coerce")
+            latest = intraday.iloc[-1]
+            status = latest.get("data_status", "盘中暂估")
+            snapshot_time = pd.to_datetime(latest.snapshot_time, errors="coerce")
+            row_date = pd.to_datetime(latest.date, errors="coerce")
+            same_day = (
+                pd.notna(snapshot_time) and pd.notna(row_date)
+                and snapshot_time.date() == row_date.date() == pd.Timestamp.today().date()
+            )
             # 周末等非交易日不向日度序列追加虚构交易日柱子；仅在交易日合并盘中暂估
-            if (
-                pd.notna(snapshot_time)
-                and pd.notna(row_date)
-                and snapshot_time.date() == pd.Timestamp.today().date()
-                and row_date.weekday() < 5
-            ):
+            if same_day and status == "等待盘中行情":
+                df.attrs["waiting_for_intraday"] = True
+            elif same_day and row_date.weekday() < 5 and status == "盘中暂估":
                 row = intraday.tail(1).copy()
                 # 即使盘中快照由旧版脚本生成，也按当前量能算法即时重算，
                 # 避免页面刷新后继续展示旧口径分数。
@@ -270,6 +273,9 @@ def turnover_bar_chart(
     dates,
     maximum,
     *,
+    estimated_date=None,
+    actual_amount=None,
+    previous_same_time_amount=None,
     width=1080,
     height=290,
     left=56,
@@ -277,7 +283,7 @@ def turnover_bar_chart(
     bottom=38,
     right=22,
 ):
-    """成交额柱状图：较上一交易日放量为红色、缩量为绿色。"""
+    """绘制日成交额，以及盘中已成交和预计剩余成交额。"""
     values = pd.to_numeric(pd.Series(series), errors="coerce").reset_index(drop=True)
     previous = pd.to_numeric(
         pd.Series(previous_series), errors="coerce"
@@ -285,35 +291,48 @@ def turnover_bar_chart(
     dates = pd.to_datetime(pd.Series(dates), errors="coerce").reset_index(drop=True)
     plot_width = width - left - right
     plot_height = height - top - bottom
+    scale = plot_height / max(float(maximum), 1e-9)
     step = plot_width / max(len(values) - 1, 1)
     bar_width = max(2.5, min(8.0, step * 0.68))
-    output = []
-    for index, value in values.items():
-        if pd.isna(value):
-            continue
-        prior = previous.iloc[index] if index < len(previous) else float("nan")
-        if pd.isna(prior) or abs(float(value) - float(prior)) < 1e-9:
-            css_class, comparison = "turnover-bar-flat", "无变化或无可比"
-        elif value > prior:
-            css_class, comparison = "turnover-bar-up", "较昨日放量"
-        else:
-            css_class, comparison = "turnover-bar-down", "较昨日缩量"
+
+    def direction(amount, prior, period):
+        if pd.isna(prior) or abs(float(amount) - float(prior)) < 1e-9:
+            return "turnover-bar-flat", "无变化或无可比"
+        if amount > prior:
+            return "turnover-bar-up", f"较{period}放量"
+        return "turnover-bar-down", f"较{period}缩量"
+
+    def bar(index, lower, upper, css_class, series_name, description):
         x = left + index * step
-        y = top + (float(maximum) - float(value)) * plot_height / max(float(maximum), 1e-9)
-        date_text = (
-            dates.iloc[index].strftime("%Y-%m-%d")
-            if index < len(dates) and pd.notna(dates.iloc[index]) else ""
-        )
-        title = f"{date_text}：{float(value) / 10000:.2f}万亿元，{comparison}"
-        output.append(
+        y = height - bottom - upper * scale
+        day = dates.get(index)
+        date_text = day.strftime("%Y-%m-%d") if pd.notna(day) else ""
+        formatted = f"{upper / 10000:.2f}万亿元"
+        title = f"{date_text} {series_name}：{formatted}，{description}"
+        return (
             f'<rect class="turnover-bar {css_class}" x="{x - bar_width / 2:.2f}" '
-            f'y="{y:.2f}" width="{bar_width:.2f}" height="{height - bottom - y:.2f}" '
-            f'data-chart-date="{html.escape(date_text)}" data-chart-series="日成交额" '
-            f'data-chart-value="{float(value) / 10000:.2f}万亿元" '
-            f'data-chart-extra="{html.escape(comparison)}" tabindex="0" role="button" '
+            f'y="{y:.2f}" width="{bar_width:.2f}" height="{(upper - lower) * scale:.2f}" '
+            f'data-chart-date="{html.escape(date_text)}" data-chart-series="{series_name}" '
+            f'data-chart-value="{formatted}" '
+            f'data-chart-extra="{html.escape(description)}" tabindex="0" role="button" '
             f'aria-label="{html.escape(title)}">'
             f"<title>{html.escape(title)}</title></rect>"
         )
+
+    output = []
+    for index, value in values.items():
+        if estimated_date is not None and dates.get(index) == estimated_date:
+            actual = max(float(actual_amount), 0) if pd.notna(actual_amount) else 0
+            if actual > 0:
+                color, comparison = direction(actual, previous_same_time_amount, "昨日同期")
+                output.append(bar(index, 0, actual, f"{color} turnover-bar-actual", "盘中已成交额", comparison))
+            if pd.notna(value) and value > actual:
+                remaining = (value - actual) / 10000
+                output.append(bar(index, actual, value, "turnover-bar-estimated", "全天成交额暂估",
+                                  f"预计剩余 {remaining:.2f}万亿元"))
+        elif pd.notna(value):
+            color, comparison = direction(value, previous.get(index), "昨日")
+            output.append(bar(index, 0, value, color, "日成交额", comparison))
     return "".join(output)
 
 
@@ -2336,7 +2355,11 @@ def render_dashboard(
 ):
     last, trend = df.iloc[-1], df.tail(120).reset_index(drop=True)
     is_intraday = last.get("data_status") == "盘中暂估"
-    amount_max = float(trend.amount_yi.max()) * 1.08
+    estimated_amount_date = (
+        last.date if is_intraday and last.get("turnover_projection_method") != "全天实际成交额" else None
+    )
+    actual_amount = last.get("actual_amount_yi") if estimated_amount_date is not None else None
+    amount_max = float(pd.Series([trend.amount_yi.max(), actual_amount]).max()) * 1.08
     score_path = path_for(
         trend.sentiment_score, 100, height=500, top=26, bottom=62
     )
@@ -2356,13 +2379,19 @@ def render_dashboard(
     )
     score_dates = date_axis_labels(trend.date, y=475)
     ma_path = path_for(trend.ma20_yi, amount_max, height=290)
-    previous_amount = pd.to_numeric(df.amount_yi, errors="coerce").shift(1).tail(120)
+    previous_amount = pd.to_numeric(df.amount_yi, errors="coerce").shift(1).tail(120).reset_index(drop=True)
+    completed_amounts = trend.amount_yi.where(trend.date.ne(estimated_amount_date))
     amount_bars = turnover_bar_chart(
-        trend.amount_yi,
-        previous_amount.reset_index(drop=True),
-        trend.date,
-        amount_max,
+        completed_amounts, previous_amount, trend.date, amount_max,
     )
+    intraday_amount_bars = ""
+    if estimated_amount_date is not None:
+        # Keep the split bar clickable where the average line crosses it.
+        intraday_amount_bars = turnover_bar_chart(
+            trend.amount_yi.where(trend.date.eq(estimated_amount_date)), previous_amount,
+            trend.date, amount_max, estimated_date=estimated_amount_date, actual_amount=actual_amount,
+            previous_same_time_amount=last.get("previous_same_time_amount_yi"),
+        )
     amount_ma_clicks = line_click_points(
         trend.ma20_yi,
         trend.date,
@@ -2373,7 +2402,7 @@ def render_dashboard(
         height=290,
     )
     amount_extrema = extrema_annotations(
-        trend.amount_yi, amount_max, height=290,
+        completed_amounts, amount_max, height=290,
         formatter=lambda value: f"{value / 10000:.2f}万亿",
         css_class="extrema-amount", prefix="成交额",
     )
@@ -2539,8 +2568,8 @@ def render_dashboard(
         )
     rows = "".join(
         f"<tr><td>{r.date:%Y-%m-%d}{'（盘中）' if r.get('data_status') == '盘中暂估' else ''}</td>"
-        f"<td>{r.amount_yi/10000:.2f}万亿</td>"
-        f"<td>{r.vs_ma20:.3f}×</td><td>"
+        f"<td>{'—' if pd.isna(r.amount_yi) else f'{r.amount_yi/10000:.2f}万亿'}</td>"
+        f"<td>{'—' if pd.isna(r.vs_ma20) else f'{r.vs_ma20:.3f}×'}</td><td>"
         f'<span class="tone {score_tone(r.sentiment_score)}">'
         f"{'—' if pd.isna(r.sentiment_score) else f'{r.sentiment_score:.2f}'}</span></td>"
         f'<td><span class="tone {score_tone(r.sentiment_score)}">'
@@ -2564,19 +2593,14 @@ def render_dashboard(
             f"实时报价截至 {html.escape(actual_amount_time)} · "
             if actual_amount_time and actual_amount_time.lower() != "nan" else ""
         )
-        projection_method = str(
-            last.get("turnover_projection_method") or "昨日同一时点成交进度"
-        )
-        comparison_warning = last.get("turnover_comparison_warning")
-        comparison_degraded = (
-            pd.notna(comparison_warning)
-            and str(comparison_warning).strip().lower() not in ("", "nan")
-        )
-        degraded_note = " · 分钟数据网络降级" if comparison_degraded else ""
-        amount_detail = (
-            f"{actual_time_prefix}按{html.escape(projection_method)}预估全天 "
-            f"{last.projected_amount_yi/10000:.2f}万亿{degraded_note}"
-        )
+        projection_method = html.escape(str(last.get("turnover_projection_method") or "历史成交进度"))
+        projected = pd.to_numeric(last.get("projected_amount_yi"), errors="coerce")
+        amount_detail = actual_time_prefix + projection_method
+        if pd.notna(projected):
+            kind = "全天预估" if estimated_amount_date is not None else "全天成交额"
+            amount_detail = f"{actual_time_prefix}{kind} {projected / 10000:.2f}万亿"
+            if estimated_amount_date is not None:
+                amount_detail += f"（{projection_method}）"
         delta_yi = pd.to_numeric(last.get("same_time_amount_delta_yi"), errors="coerce")
         delta_pct = pd.to_numeric(last.get("same_time_amount_delta_pct"), errors="coerce")
         previous_yi = pd.to_numeric(
@@ -2590,7 +2614,7 @@ def render_dashboard(
             )
             amount_comparison = (
                 f'<small class="amount-compare {delta_class}">'
-                f"较{'估算的' if comparison_degraded else ''}上一交易日 "
+                f"较上一交易日 "
                 f"{last.comparison_previous_date} "
                 f"{last.comparison_time}（{previous_yi / 10000:.2f}万亿）"
                 f"{last.same_time_volume_state} {delta_text}（{delta_pct:+.1f}%）</small>"
@@ -2849,6 +2873,8 @@ def render_dashboard(
             )
     else:
         subtitle = f"最新完整交易日：{last.date:%Y-%m-%d} · 沪深A股（不含北交所）"
+        if df.attrs.get("waiting_for_intraday"):
+            subtitle = f"等待盘中行情 · {subtitle}"
         amount_value = f"{last.amount_yi/10000:.2f}万亿"
         amount_detail = f"20日均额 {last.ma20_yi/10000:.2f}万亿"
         amount_comparison = ""
@@ -2858,11 +2884,15 @@ def render_dashboard(
         "东财最近已发布交易日龙虎榜、"
         "同花顺行业板块排名（异常时自动降级为东财）、"
         "同花顺1小时热股及概念/行业/指数板块热榜；"
-        "成交额按上一交易日同一时点的成交进度投影，所有盘中分数均为暂估。"
+        "全天成交额根据历史同期成交进度和今日已成交额估算，所有盘中分数均为暂估。"
         if is_intraday else
         "数据源：上交所每日股票成交概况与融资融券汇总、深交所市场总貌、"
         "腾讯财经沪深A股前复权日K。"
     )
+    volume_ratio = f"{last.vs_ma20:.2f}×" if pd.notna(last.vs_ma20) else "—"
+    volume_state = "等待全天成交额估算" if pd.isna(last.liquidity_state) else last.liquidity_state
+    if estimated_amount_date is not None and pd.notna(last.vs_ma20):
+        volume_state += " · 盘中投影"
     summary = overall_summary(last)
     valuation_html = market_valuation_section(valuation_file)
     fear_greed_entry_html = _fear_greed_entry_banner()
@@ -2958,7 +2988,7 @@ def render_dashboard(
     )
     doc = f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>A股市场情绪仪表盘</title><style>
 body{{margin:0;background:#f6f8fb;color:#182b49;font:14px -apple-system,BlinkMacSystemFont,"Microsoft YaHei",sans-serif}}main{{max-width:1140px;margin:auto;padding:28px 20px 48px}}h1{{margin:0;font-size:27px}}.sub,small,.note{{color:#68778d}}.cards,.grid{{display:grid;gap:14px}}.cards{{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin:14px 0}}.grid{{grid-template-columns:2fr 1fr}}.trend-grid{{grid-template-columns:1fr;margin:14px 0}}.trend-grid>section:first-child{{grid-column:auto}}.card,section{{box-sizing:border-box;background:#fff;border:1px solid #e6edf5;border-radius:12px;padding:18px}}.value{{font-size:30px;font-weight:700;margin:7px 0}}h2{{font-size:16px;margin:0 0 12px}}svg{{width:100%;display:block}}.axis{{stroke:#dfe7f0}}.score{{fill:none;stroke:#5a4fcf;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}}.score-halo{{fill:none;stroke:#fff;stroke-width:6;stroke-linecap:round;stroke-linejoin:round;opacity:.78}}.sentiment-band-cold-deep{{fill:#087f5b;opacity:.16}}.sentiment-band-cold{{fill:#3b9b63;opacity:.12}}.sentiment-band-neutral{{fill:#f4c95d;opacity:.20}}.sentiment-band-hot{{fill:#df655f;opacity:.12}}.sentiment-band-hot-deep{{fill:#b42318;opacity:.16}}.sentiment-band-label{{font-size:12px;font-weight:700;text-anchor:end;opacity:.78}}.amount{{fill:none;stroke:#2869b2;stroke-width:2}}.mean{{fill:none;stroke:#ec8b00;stroke-width:2}}.tone{{font-weight:700}}.tone-cold-deep{{color:#087f5b}}.tone-cold{{color:#3b9b63}}.tone-neutral{{color:#b47b00}}.tone-hot{{color:#df655f}}.tone-hot-deep{{color:#b42318}}.tone-missing{{color:#8a96a8}}.amount-compare{{display:block;margin-top:7px;font-weight:700;line-height:1.45}}.volume-up{{color:#b42318}}.volume-down{{color:#087f5b}}.rise{{color:#e5484d}}.fall{{color:#19a665}}.index-market,.distribution-market,.industry-market,.hot-rankings{{margin-top:20px}}.section-head{{display:flex;align-items:baseline;justify-content:space-between;gap:12px}}.section-head h2{{margin-bottom:12px}}.index-grid{{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}}.index-card{{box-sizing:border-box;border:1px solid transparent;border-radius:10px;padding:15px 14px 10px;min-width:0}}.index-value{{font-size:24px;font-weight:750;line-height:1.1;font-variant-numeric:tabular-nums}}.index-meta{{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin-top:7px;white-space:nowrap}}.index-meta span{{color:#223047}}.index-meta b{{font-size:13px}}.index-spark{{height:58px;margin-top:10px}}.index-spark path{{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}}.market-up{{color:#e5484d;background:#fff5f5;border-color:#ffe3e3}}.market-down{{color:#19a665;background:#f2fbf7;border-color:#dff5e8}}.market-flat{{color:#b47b00;background:#fff9e8;border-color:#f9edbd}}.distribution-bars{{height:180px;display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:7px;align-items:end;border-bottom:1px solid #dfe7f0;padding:0 5px}}.distribution-bin{{height:175px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-width:0}}.distribution-bin b{{font-size:12px;font-variant-numeric:tabular-nums;margin-bottom:5px}}.distribution-bin i{{display:block;width:min(34px,75%);min-height:4px;border-radius:6px 6px 2px 2px}}.distribution-bin span{{height:27px;margin-top:6px;font-size:11px;color:#68778d;white-space:nowrap}}.bin-up b{{color:#e5484d}}.bin-up i{{background:#e5484d}}.bin-down b{{color:#19a665}}.bin-down i{{background:#19a665}}.bin-flat b{{color:#8a96a8}}.bin-flat i{{background:#aeb8c5}}.distribution-progress{{margin-top:13px}}.distribution-progress-labels{{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;font-variant-numeric:tabular-nums}}.distribution-progress-labels span{{color:#68778d}}.distribution-track{{display:flex;width:100%;height:9px;margin-top:8px;background:#edf1f6;border-radius:7px;overflow:hidden}}.distribution-track i{{display:block;height:100%;min-width:1px}}.progress-rise{{background:#e5484d}}.progress-flat{{background:#aeb8c5}}.progress-fall{{background:#19a665}}.market-kpis{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}}.market-kpis article{{border:1px solid #e6edf5;border-radius:10px;padding:14px;min-width:0;background:#fbfcfe}}.market-kpis article>div{{font-size:22px;font-weight:750;margin:8px 0;font-variant-numeric:tabular-nums}}.market-kpis article>small:last-child{{display:block;line-height:1.45}}.dragon-tiger-date{{display:block;margin-top:3px;font-size:11px}}.market-kpis .dragon-tiger-columns{{display:grid;grid-template-columns:minmax(0,1fr) 52px 78px;gap:5px;margin:10px 0 2px;font-size:10px;font-weight:500;color:#8a96a8}}.dragon-tiger-columns span:nth-child(n+2){{text-align:right}}.dragon-tiger-list{{list-style:none;margin:0;padding:0}}.dragon-tiger-list li{{display:grid;grid-template-columns:minmax(0,1fr) 52px 78px;align-items:center;gap:5px;padding:6px 0;border-top:1px solid #edf1f6;font-size:11px;font-variant-numeric:tabular-nums}}.dragon-tiger-list li>span:nth-child(n+2){{text-align:right;white-space:nowrap;font-weight:700}}.dragon-tiger-name{{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:#223047}}.dragon-tiger-name i{{display:inline-grid;place-items:center;width:16px;height:16px;margin-right:4px;border-radius:4px;background:#edf1f6;color:#68778d;font-size:9px;font-style:normal}}.market-kpis .dragon-tiger-empty{{margin:18px 0 0;font-size:13px;font-weight:500;color:#8a96a8}}.industry-block+ .industry-block{{margin-top:18px}}.industry-block h3{{display:flex;align-items:center;gap:7px;margin:4px 0 10px;font-size:14px}}.industry-block h3 span{{width:9px;height:9px;border-radius:50%}}.heat-up-dot{{background:#e5484d}}.heat-down-dot{{background:#19a665}}.industry-heatmap{{position:relative;height:300px;border:1px solid #edf1f6;border-radius:9px;overflow:hidden;background:#f3f6fa}}.industry-tile{{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;border:2px solid #fff;border-radius:7px;padding:10px;text-align:center;overflow:hidden;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.55);container-type:size;transition:filter .15s ease,transform .15s ease}}.industry-tile:hover{{z-index:2;filter:saturate(1.1) brightness(.96);box-shadow:0 4px 14px rgba(24,43,73,.18)}}.industry-tile-label{{display:flex;min-width:0;flex-direction:column;align-items:center;justify-content:center}}.industry-tile b{{max-width:100%;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}.industry-tile strong{{font-size:19px;margin-top:7px;font-variant-numeric:tabular-nums}}@container (max-width:70px){{.industry-tile b{{font-size:11px}}.industry-tile strong{{font-size:14px;margin-top:4px}}}}@container (max-width:45px){{.industry-tile-label{{display:none}}}}@container (max-height:32px){{.industry-tile-label{{display:none}}}}.hot-rank-grid{{display:grid;grid-template-columns:1fr 1fr;gap:14px}}.hot-panel{{min-width:0;border:1px solid #e6edf5;border-radius:10px;background:#fbfcfe}}.hot-panel-head{{display:flex;align-items:baseline;justify-content:space-between;padding:13px 14px 8px}}.hot-panel-head h3{{margin:0;font-size:15px}}.hot-table-wrap{{max-height:650px;overflow:auto}}.hot-table{{font-size:12px;table-layout:fixed}}.hot-table th{{position:sticky;top:0;z-index:1;background:#f5f7fa}}.hot-table th:nth-child(1){{width:36px}}.hot-table th:nth-child(2){{width:80px}}.hot-table th:nth-child(3){{width:58px}}.hot-table th:nth-child(4){{width:50px}}.hot-table td{{vertical-align:top}}.rank-badge{{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;color:#8a96a8;background:#edf1f6}}.rank-top{{color:#fff;background:#ef4444}}.stock-code{{display:block;margin-top:3px;font-size:10px}}.hot-number{{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}}.hot-reason{{line-height:1.45;overflow:hidden}}.hot-reason span{{display:inline-block;max-width:100%;margin:0 4px 4px 0;padding:2px 5px;border:1px solid #dde5ef;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#536278;background:#fff}}.hot-reason span:first-child{{color:#d33d43;border-color:#f3c6c8;background:#fff7f7}}.hot-reason .reason-missing{{color:#8a96a8;border-color:#dde5ef;background:#fff}}.hot-empty{{padding:28px;text-align:center;color:#8a96a8}}.component{{margin:17px 0}}.component strong{{float:right}}.definition{{display:block;margin-top:7px;line-height:1.55}}.bar{{clear:both;height:9px;background:#edf1f6;border-radius:8px;margin:8px 0}}.bar i{{display:block;height:100%;background:#2869b2;border-radius:8px}}table{{width:100%;border-collapse:collapse}}td,th{{padding:9px 6px;text-align:left;border-bottom:1px solid #edf1f6}}th{{color:#68778d;font-weight:500}}.note{{font-size:12px;line-height:1.6}}@media(max-width:900px){{.index-grid{{grid-template-columns:repeat(3,1fr)}}.market-kpis{{grid-template-columns:repeat(2,1fr)}}.hot-rank-grid{{grid-template-columns:1fr}}}}@media(max-width:720px){{.cards,.grid{{grid-template-columns:1fr 1fr}}.grid>section:first-child{{grid-column:span 2}}.trend-grid{{grid-template-columns:1fr}}.trend-grid>section:first-child{{grid-column:auto}}.index-grid{{grid-template-columns:repeat(2,1fr)}}.section-head{{display:block}}.distribution-bars{{gap:3px}}.distribution-bin span{{font-size:10px;transform:rotate(-35deg);transform-origin:top center;margin-top:9px}}.distribution-progress-labels{{font-size:12px;gap:5px}}.industry-heatmap{{height:330px}}.industry-tile{{padding:7px}}.industry-tile b{{font-size:12px}}.industry-tile strong{{font-size:15px;margin-top:4px}}.hot-table-wrap{{max-height:520px}}}}@media(max-width:450px){{.cards,.grid,.index-grid,.market-kpis{{grid-template-columns:1fr}}.grid>section:first-child{{grid-column:auto}}.hot-table thead{{display:none}}.hot-table,.hot-table tbody{{display:block}}.hot-table tr{{display:grid;grid-template-columns:34px minmax(0,1fr) 64px 58px;padding:8px 5px;border-bottom:1px solid #edf1f6}}.hot-table td{{display:block;padding:4px;border:0;min-width:0}}.hot-table td:nth-child(5){{grid-column:2/5;padding-top:0}}}}</style><main>
-<style>.extrema-dot{{stroke:#fff;stroke-width:2;pointer-events:none}}.extrema-text{{font-size:11px;font-weight:750;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;pointer-events:none}}.extrema-score{{fill:#5a4fcf}}.extrema-amount{{fill:#2869b2}}.extrema-mean{{fill:#d97706}}.chart-hit{{fill:transparent;stroke:transparent;stroke-width:2;cursor:pointer;outline:none}}.chart-hit-score:hover,.chart-hit-score:focus{{fill:#5a4fcf;stroke:#fff}}.chart-hit-amount:hover,.chart-hit-amount:focus{{fill:#2869b2;stroke:#fff}}.chart-hit-mean:hover,.chart-hit-mean:focus{{fill:#d97706;stroke:#fff}}.turnover-bar{{shape-rendering:geometricPrecision;cursor:pointer;outline:none}}.turnover-bar:hover,.turnover-bar:focus{{opacity:1;stroke:#fff;stroke-width:1.5}}.turnover-bar-up{{fill:#e5484d;opacity:.82}}.turnover-bar-down{{fill:#19a665;opacity:.82}}.turnover-bar-flat{{fill:#aeb8c5;opacity:.75}}.chart-data-popover{{position:fixed;z-index:200;width:max-content;max-width:min(300px,calc(100vw - 24px));padding:12px 34px 12px 14px;border:1px solid #d9e2ed;border-radius:10px;background:rgba(255,255,255,.98);box-shadow:0 8px 28px rgba(24,43,73,.22);color:#182b49;pointer-events:auto}}.chart-data-popover.is-hover-tip{{pointer-events:none}}.chart-data-popover[hidden]{{display:none}}.chart-data-popover b,.chart-data-popover strong,.chart-data-popover span{{display:block}}.chart-data-popover b{{font-size:13px}}.chart-data-popover small{{display:block;margin-top:3px}}.chart-data-popover strong{{margin-top:7px;font-size:20px;font-variant-numeric:tabular-nums}}.chart-data-popover span{{margin-top:5px;color:#68778d;font-size:12px}}.chart-data-popover button{{position:absolute;top:5px;right:7px;border:0;background:transparent;color:#7c899a;font-size:20px;line-height:1;cursor:pointer}}.hot-plate-tabs{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:0 12px 12px}}.hot-plate-tabs button{{appearance:none;border:1px solid #e3e9f1;border-radius:8px;padding:9px 6px;background:#f4f6f9;color:#59677c;font:inherit;font-weight:700;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}}.hot-plate-tabs button:hover{{border-color:#f0a8ab;background:#fff7f7}}.hot-plate-tabs button[aria-selected="true"]{{border-color:#f3b4b7;background:#fff0f1;color:#d93f45;box-shadow:inset 0 -2px 0 #e5484d}}.hot-plate-tabs button small{{margin-left:4px;color:inherit;font-size:10px;font-weight:600}}.hot-plate-view[hidden]{{display:none}}@media(max-width:450px){{.hot-plate-tabs{{gap:4px;padding:0 7px 9px}}.hot-plate-tabs button{{padding:8px 3px;font-size:12px}}}}</style>
+<style>.extrema-dot{{stroke:#fff;stroke-width:2;pointer-events:none}}.extrema-text{{font-size:11px;font-weight:750;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;pointer-events:none}}.extrema-score{{fill:#5a4fcf}}.extrema-amount{{fill:#2869b2}}.extrema-mean{{fill:#d97706}}.chart-hit{{fill:transparent;stroke:transparent;stroke-width:2;cursor:pointer;outline:none}}.chart-hit-score:hover,.chart-hit-score:focus{{fill:#5a4fcf;stroke:#fff}}.chart-hit-amount:hover,.chart-hit-amount:focus{{fill:#2869b2;stroke:#fff}}.chart-hit-mean:hover,.chart-hit-mean:focus{{fill:#d97706;stroke:#fff}}.turnover-bar{{shape-rendering:geometricPrecision;cursor:pointer;outline:none}}.turnover-bar:hover,.turnover-bar:focus{{opacity:1;stroke:#fff;stroke-width:1.5}}.turnover-bar-up{{fill:#e5484d;opacity:.82}}.turnover-bar-down{{fill:#19a665;opacity:.82}}.turnover-bar-flat{{fill:#aeb8c5;opacity:.75}}.turnover-bar-actual{{opacity:1}}.turnover-bar-estimated{{fill:none;stroke:#546986;stroke-width:1.25;stroke-dasharray:2 2;pointer-events:all}}.turnover-bar-estimated:hover,.turnover-bar-estimated:focus{{stroke:#354b73;stroke-width:1.7}}.chart-data-popover{{position:fixed;z-index:200;width:max-content;max-width:min(300px,calc(100vw - 24px));padding:12px 34px 12px 14px;border:1px solid #d9e2ed;border-radius:10px;background:rgba(255,255,255,.98);box-shadow:0 8px 28px rgba(24,43,73,.22);color:#182b49;pointer-events:auto}}.chart-data-popover.is-hover-tip{{pointer-events:none}}.chart-data-popover[hidden]{{display:none}}.chart-data-popover b,.chart-data-popover strong,.chart-data-popover span{{display:block}}.chart-data-popover b{{font-size:13px}}.chart-data-popover small{{display:block;margin-top:3px}}.chart-data-popover strong{{margin-top:7px;font-size:20px;font-variant-numeric:tabular-nums}}.chart-data-popover span{{margin-top:5px;color:#68778d;font-size:12px}}.chart-data-popover button{{position:absolute;top:5px;right:7px;border:0;background:transparent;color:#7c899a;font-size:20px;line-height:1;cursor:pointer}}.hot-plate-tabs{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:0 12px 12px}}.hot-plate-tabs button{{appearance:none;border:1px solid #e3e9f1;border-radius:8px;padding:9px 6px;background:#f4f6f9;color:#59677c;font:inherit;font-weight:700;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}}.hot-plate-tabs button:hover{{border-color:#f0a8ab;background:#fff7f7}}.hot-plate-tabs button[aria-selected="true"]{{border-color:#f3b4b7;background:#fff0f1;color:#d93f45;box-shadow:inset 0 -2px 0 #e5484d}}.hot-plate-tabs button small{{margin-left:4px;color:inherit;font-size:10px;font-weight:600}}.hot-plate-view[hidden]{{display:none}}@media(max-width:450px){{.hot-plate-tabs{{gap:4px;padding:0 7px 9px}}.hot-plate-tabs button{{padding:8px 3px;font-size:12px}}}}</style>
 <style>
 .industry-tile{{padding:4px}}
 .industry-tile-label{{display:flex;width:100%;min-width:0}}
@@ -2976,10 +3006,10 @@ body{{margin:0;background:#f6f8fb;color:#182b49;font:14px -apple-system,BlinkMac
 {market_distribution_html}
 {industry_heatmap_html}
 {hot_rankings_html}
-<div class="cards"><div class="card"><small>{'盘中累计成交额' if is_intraday else '日成交额'}</small><div class="value">{amount_value}</div><small>{amount_detail}</small>{amount_comparison}</div><div class="card"><small>量比（相对20日）</small><div class="value">{last.vs_ma20:.2f}×</div><small>{last.liquidity_state}{' · 盘中投影' if is_intraday else ''}</small></div><div class="card"><small>数据覆盖</small><div class="value">{last.coverage_weight_pct:.0f}%</div><small>{'五项均为盘中可用，其中资金为代理' if is_intraday else '综合分只使用已接入分项'}</small></div>{proxy_card}</div>
+<div class="cards"><div class="card"><small>{'盘中累计成交额' if is_intraday else '日成交额'}</small><div class="value">{amount_value}</div><small>{amount_detail}</small>{amount_comparison}</div><div class="card"><small>量比（相对20日）</small><div class="value">{volume_ratio}</div><small>{html.escape(volume_state)}</small></div><div class="card"><small>数据覆盖</small><div class="value">{last.coverage_weight_pct:.0f}%</div><small>{f'{last.available_components}/{len(COMPONENTS)} 项可用，资金为代理' if is_intraday else '综合分只使用已接入分项'}</small></div>{proxy_card}</div>
 {sentiment_cards_row2}
 <section class="capital-chart-section"><div class="section-head capital-chart-head"><h2>资金风险偏好：沪深两市融资余额走势</h2><div class="capital-chart-tools"><span data-capital-range>{capital_range_text}</span><button type="button" data-capital-reset hidden>重置视图</button></div></div><svg id="capital-margin-svg" class="capital-zoom-svg" viewBox="0 0 1080 290"><line class="axis" x1="56" y1="24" x2="1058" y2="24"/><line class="axis" x1="56" y1="138" x2="1058" y2="138"/><line class="axis" x1="56" y1="252" x2="1058" y2="252"/><text x="4" y="28" data-capital-ymax>{capital_max:.0f}</text><text x="4" y="142" data-capital-ymid>{capital_mid:.0f}</text><text x="4" y="256" data-capital-ymin>{capital_min:.0f}</text><path class="amount" data-capital-line d="{capital_path}"/><path class="mean" data-capital-ma20 d="{capital_ma20_path}"/><line class="capital-crosshair" data-capital-crosshair x1="0" y1="24" x2="0" y2="252" hidden/><circle class="capital-focus-dot amount-dot" data-capital-dot-balance r="4.5" hidden/><circle class="capital-focus-dot mean-dot" data-capital-dot-ma20 r="4.5" hidden/><g data-capital-extrema>{capital_extrema}</g><g data-capital-dates>{capital_dates}</g><text x="65" y="14" fill="#2869b2">沪深融资余额</text><text x="175" y="14" fill="#ec8b00">20日均线</text></svg><script type="application/json" id="capital-margin-data">{capital_payload_json}</script><p class="note">{capital_note}</p></section>
-<section><h2>近120日日成交额与20日均额</h2><svg viewBox="0 0 1080 315"><line class="axis" x1="56" y1="24" x2="1058" y2="24"/><line class="axis" x1="56" y1="138" x2="1058" y2="138"/><line class="axis" x1="56" y1="252" x2="1058" y2="252"/><text x="4" y="14">成交额（万亿元）</text><text x="4" y="28">{amount_max/10000:.2f}</text><text x="4" y="142">{amount_max/20000:.2f}</text><text x="20" y="256">0</text>{amount_bars}<path class="mean" d="{ma_path}"/>{amount_ma_clicks}{amount_extrema}{amount_dates}<text x="1058" y="307" text-anchor="end">交易日期</text><rect class="turnover-bar-up" x="162" y="5" width="10" height="9"/><text x="177" y="14">较昨日放量</text><rect class="turnover-bar-down" x="260" y="5" width="10" height="9"/><text x="275" y="14">较昨日缩量</text><line x1="365" y1="10" x2="385" y2="10" stroke="#ec8b00" stroke-width="2"/><text x="390" y="14" fill="#b36b00">20日均额</text></svg><p class="note">横轴：交易日期 · 纵轴：沪深A股成交额（万亿元）· 红柱=较上一交易日放量 · 绿柱=较上一交易日缩量 · 灰柱=持平或无可比数据。盘中当日柱按上一交易日同一时点的成交进度投影，已纳入集合竞价。点击柱子或均线数据点查看当日数值。</p></section>
+<section><h2>近120日日成交额与20日均额</h2><svg viewBox="0 0 1080 315"><line class="axis" x1="56" y1="24" x2="1058" y2="24"/><line class="axis" x1="56" y1="138" x2="1058" y2="138"/><line class="axis" x1="56" y1="252" x2="1058" y2="252"/><text x="4" y="14">成交额（万亿元）</text><text x="4" y="28">{amount_max/10000:.2f}</text><text x="4" y="142">{amount_max/20000:.2f}</text><text x="20" y="256">0</text>{amount_bars}<path class="mean" d="{ma_path}"/>{amount_ma_clicks}{intraday_amount_bars}{amount_extrema}{amount_dates}<text x="1058" y="307" text-anchor="end">交易日期</text><rect class="turnover-bar-up" x="162" y="5" width="10" height="9"/><text x="177" y="14">较昨日放量</text><rect class="turnover-bar-down" x="260" y="5" width="10" height="9"/><text x="275" y="14">较昨日缩量</text><line x1="365" y1="10" x2="385" y2="10" stroke="#ec8b00" stroke-width="2"/><text x="390" y="14" fill="#b36b00">20日均额</text><rect class="turnover-bar-estimated" x="468" y="5" width="10" height="9"/><text x="483" y="14">预计剩余</text></svg><p class="note">横轴：交易日期 · 纵轴：沪深A股成交额（万亿元）· 红柱=较上一交易日放量 · 绿柱=较上一交易日缩量 · 灰柱=持平或无可比数据。盘中当日柱的实心部分为已成交额，红绿按昨日同期比较。上方空心虚框为预计剩余成交额，框顶对应全天预估总额。历史成交额极值使用完整交易日数据。点击柱子或均线数据点查看当日数值。</p></section>
 <section><h2>最近30个交易日综合分、量比与状态</h2><table><thead><tr><th>日期</th><th>成交额</th><th>量比</th><th>综合分</th><th>状态</th><th>市场阶段</th></tr></thead><tbody>{rows}</tbody></table></section><p class="note">量比＝当日成交额÷20日平均成交额；表格按日期倒序排列。{source_note} 成交额反映参与度，不单独代表涨跌方向。</p>
 {valuation_html}
 <div style="margin-top:18px">{sentiment_120d_entry_html}{fear_greed_entry_html}{buffett_entry_html}{equity_bond_entry_html}{m1_m2_entry_html}</div>

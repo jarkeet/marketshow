@@ -99,9 +99,10 @@ def compute_rsi(close: pd.Series, period: int = 14) -> pd.Series:
 
 
 def _fetch_tencent_index_range(
-    secid: str, start_year: int, end_year: int, session: requests.Session
+    secid: str, start_year: int, end_year: int, session: requests.Session, *, adjusted: bool = True
 ) -> pd.DataFrame:
     """按每两年分段从腾讯财经拉取宽基指数日K线（含轻量重试）。"""
+    adjustment = "qfq" if adjusted else "none"
     rows = []
     for year in range(start_year, end_year + 1, 2):
         seg_start = f"{year}-01-01"
@@ -110,9 +111,9 @@ def _fetch_tencent_index_range(
         for attempt in range(4):
             url = TENCENT_KLINE_URLS[attempt % len(TENCENT_KLINE_URLS)]
             try:
-                resp = requests.get(
+                resp = session.get(
                     url,
-                    params={"param": f"{secid},day,{seg_start},{seg_end},640,qfq"},
+                    params={"param": f"{secid},day,{seg_start},{seg_end},640,{adjustment}"},
                     timeout=20,
                 )
                 resp.raise_for_status()
@@ -123,7 +124,7 @@ def _fetch_tencent_index_range(
                     raise
                 time.sleep(0.8 * (attempt + 1))
         node = (payload.get("data") or {}).get(secid) or {}
-        bars = node.get("qfqday") or node.get("day") or []
+        bars = (node.get("qfqday") if adjusted else None) or node.get("day") or []
         for bar in bars:
             if len(bar) >= 6:
                 rows.append((bar[0], bar[1], bar[2], bar[3], bar[4], bar[5]))

@@ -69,7 +69,7 @@ git submodule update --init --recursive
 cd market-dashboard
 python3 -m venv .venv
 source .venv/bin/activate   # Windows PowerShell: .\.venv\Scripts\Activate.ps1
-pip install numpy pandas requests openpyxl xlrd
+pip install numpy pandas requests openpyxl xlrd pypdf
 ```
 
 - **macOS / Linux 一键启动**：

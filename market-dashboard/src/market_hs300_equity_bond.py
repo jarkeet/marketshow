@@ -13,6 +13,9 @@ import numpy as np
 import pandas as pd
 import requests
 
+from market_fear_greed import _fetch_tencent_index_range
+from market_valuation import _atomic_csv
+
 
 EASTMONEY_DATA_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 CSI_PERF_URL = "https://www.csindex.com.cn/csindex-home/perf/index-perf"
@@ -161,8 +164,9 @@ def load_or_update_csi_valuation(
             resp.raise_for_status()
             payload = resp.json()
             break
-        except Exception:
-            if attempt == 2:
+        except requests.RequestException as error:
+            forbidden = error.response is not None and error.response.status_code == 403
+            if forbidden or attempt == 2:
                 if not existing.empty:
                     return existing
                 raise
@@ -179,6 +183,11 @@ def load_or_update_csi_valuation(
     ).dropna(subset=["date", "close", "pe"])
     fresh = fresh[fresh["pe"] > 0]
 
+    if fresh.empty:
+        if not existing.empty:
+            return existing
+        raise ValueError(f"中证指数官网未返回 {index_code} 有效收盘价与 PE")
+
     if not existing.empty:
         merged = (
             pd.concat([existing, fresh], ignore_index=True)
@@ -190,6 +199,49 @@ def load_or_update_csi_valuation(
         merged = fresh.sort_values("date").drop_duplicates("date").reset_index(drop=True)
     merged.to_csv(cache_path, index=False, encoding="utf-8-sig")
     return merged
+
+
+def _load_index_closes(index_code: str, csi_cache: Path, force: bool) -> tuple[pd.DataFrame, str]:
+    """官网不可用时，用腾讯财经日线补充收盘价，并单独缓存。"""
+    if csi_cache.exists() and not force:
+        official = pd.read_csv(csi_cache, usecols=["date", "close"], parse_dates=["date"])
+        if not official.empty:
+            return official, "中证指数官网"
+
+    tencent_cache = csi_cache.with_name(f"{csi_cache.stem}_tencent_close.csv")
+    cached = pd.DataFrame(columns=["date", "close"])
+    if tencent_cache.exists():
+        cached = pd.read_csv(tencent_cache, parse_dates=["date"])
+        updated = datetime.fromtimestamp(tencent_cache.stat().st_mtime).date()
+        if not force and not cached.empty and updated == datetime.now().date():
+            return cached, "腾讯财经"
+
+    try:
+        official = load_or_update_csi_valuation(index_code, csi_cache, force=force)
+        return official[["date", "close"]], "中证指数官网"
+    except (requests.RequestException, ValueError) as error:
+        print(f"中证指数官网 {index_code} 收盘价不可用，改用腾讯财经：{error}")
+
+    today = pd.Timestamp.now().normalize()
+    start_year = cached["date"].max().year if not force and not cached.empty else 2011
+    start = pd.Timestamp(year=start_year, month=1, day=1)
+    try:
+        with requests.Session() as session:
+            fresh = _fetch_tencent_index_range(f"sh{index_code}", start_year, today.year, session, adjusted=False)
+        valid = fresh["date"].between(start, today) & fresh["close"].between(0, np.inf, inclusive="neither")
+        fresh = fresh.loc[valid, ["date", "close"]]
+        if fresh.empty:
+            raise ValueError(f"腾讯财经未返回 {index_code} 有效日线")
+    except (requests.RequestException, ValueError) as error:
+        if cached.empty:
+            raise
+        print(f"腾讯财经 {index_code} 刷新失败，沿用已有收盘价缓存：{error}")
+        return cached, "腾讯财经"
+
+    closes = pd.concat([cached, fresh], ignore_index=True) if not force and not cached.empty else fresh
+    closes = closes.drop_duplicates("date", keep="last").sort_values("date").reset_index(drop=True)
+    _atomic_csv(closes, tencent_cache)
+    return closes, "腾讯财经"
 
 
 def load_or_update_danjuan_pe_ttm(
@@ -306,6 +358,8 @@ def calculate_equity_bond_history(
         direction="backward",
         tolerance=pd.Timedelta(days=10),
     ).dropna(subset=["close", "cn10y_yield_pct"]).reset_index(drop=True)
+    if frame.empty:
+        raise ValueError(f"{name}（{code}）没有可匹配的 PE-TTM、收盘价和国债收益率数据")
 
     frame["earnings_yield_pct"] = 100.0 / frame["pe"]
     frame["equity_bond_spread_pct"] = frame["earnings_yield_pct"] - frame["cn10y_yield_pct"]
@@ -974,6 +1028,8 @@ def render_equity_bond_page(
 
     hs300_block = _render_index_block("hs300", hs300_meta, "#2563eb", "#7c3aed")
     zz500_block = _render_index_block("zz500", zz500_meta, "#0d9488", "#9333ea")
+    hs300_close_source = html.escape(hs300_meta.get("close_source", "中证指数官网"))
+    zz500_close_source = html.escape(zz500_meta.get("close_source", "中证指数官网"))
 
     doc = f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>股债利差、股债比与股权风险溢价 ERP（沪深300 / 中证500）</title>
 <link rel="stylesheet" href="/assets/market-site.css">
@@ -1178,7 +1234,7 @@ th{{color:#68778d;font-weight:500}}td.num,th.num{{text-align:right;font-variant-
       <p>指数估值百分位只看 PE、PB 本身在历史中的高低位置；股债利差百分位把十年期国债收益率纳入比较，更强调股票相对无风险债券的配置性价比。</p>
     </details>
   </div>
-  <p class="eb-note">数据来源：沪深300（000300）与中证500（000905）市值加权整体法 PE-TTM（含亏损成分股）来自蛋卷基金近10年估值历史；指数收盘价来自中证指数官网；中国 10 年期国债收益率来自东方财富中债国债收益率曲线（<code>RPTA_WEB_TREASURYYIELD</code>）。风险提示：本页面仅展示历史估值位置与数据参考，不构成投资建议。</p>
+  <p class="eb-note">数据来源：沪深300（000300）与中证500（000905）市值加权整体法 PE-TTM（含亏损成分股）来自蛋卷基金近10年估值历史。沪深300收盘价来自{hs300_close_source}，中证500收盘价来自{zz500_close_source}。中国 10 年期国债收益率来自东方财富中债国债收益率曲线（<code>RPTA_WEB_TREASURYYIELD</code>）。风险提示：本页面仅展示历史估值位置与数据参考，不构成投资建议。</p>
 </section>
 
 <div id="eb-popover" class="eb-popover" hidden>
@@ -1207,21 +1263,15 @@ def build_equity_bond(
 ) -> dict:
     """执行完整采集、计算、CSV 导出与 HTML 渲染，返回双指数最新快照元数据。"""
     bond_df = load_or_update_bond_yield(bond_cache, force=force)
-    csi300_close = (
-        pd.read_csv(csi300_csv, parse_dates=["date"])
-        if csi300_csv.exists() and not force
-        else load_or_update_csi_valuation("000300", csi300_csv, force=force)
-    )
-    csi500_close = (
-        pd.read_csv(csi500_csv, parse_dates=["date"])
-        if csi500_csv.exists() and not force
-        else load_or_update_csi_valuation("000905", csi500_csv, force=force)
-    )
+    hs300_close, hs300_close_source = _load_index_closes("000300", csi300_csv, force=force)
+    zz500_close, zz500_close_source = _load_index_closes("000905", csi500_csv, force=force)
     hs300_pe = load_or_update_danjuan_pe_ttm("SH000300", hs300_mcw_cache, force=force)
     zz500_pe = load_or_update_danjuan_pe_ttm("SH000905", zz500_mcw_cache, force=force)
 
-    hs300_frame, hs300_meta = calculate_equity_bond_history(hs300_pe, csi300_close, bond_df, "000300", "沪深300")
-    zz500_frame, zz500_meta = calculate_equity_bond_history(zz500_pe, csi500_close, bond_df, "000905", "中证500")
+    hs300_frame, hs300_meta = calculate_equity_bond_history(hs300_pe, hs300_close, bond_df, "000300", "沪深300")
+    zz500_frame, zz500_meta = calculate_equity_bond_history(zz500_pe, zz500_close, bond_df, "000905", "中证500")
+    hs300_meta["close_source"] = hs300_close_source
+    zz500_meta["close_source"] = zz500_close_source
 
     save_history_csv(hs300_frame, hs300_csv)
     save_history_csv(zz500_frame, zz500_csv)

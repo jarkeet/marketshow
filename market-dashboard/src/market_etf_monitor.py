@@ -11,7 +11,7 @@ import math
 from pathlib import Path
 import re
 import sqlite3
-from statistics import median
+from statistics import mean, median
 from threading import Event, Thread
 import time
 from zoneinfo import ZoneInfo
@@ -22,6 +22,8 @@ import market_etf_benchmark as benchmark
 import market_etf_evidence as evidence
 import market_etf_shares as shares
 from market_etf_profiles import TurnoverProfiles, archive_minutes
+from market_etf_rating import MODEL_VERSION, SYNC_MINIMUM, VOLUME_ALERT, activity_assessment
+from market_etf_signal import action_signal
 
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "data" / "market_etf_monitor.sqlite3"
@@ -59,9 +61,6 @@ GROUPS = (
     ("zz800", "中证800", "history", (("515800", "汇添富", 1),)),
     ("msci50", "MSCI中国A50", "history", (("560050", "汇添富", 1),)),
     ("finance180", "上证180金融", "history", (("510230", "国泰", 1),)),
-    ("star50", "科创50", "control", (("588000", "华夏", 5),)),
-    ("a500", "中证A500", "control", (("512050", "华夏", 3), ("159361", "易方达", 5),
-                                   ("159352", "南方", 5), ("159338", "国泰", 5))),
     ("guoxin", "央企科技引领", "theme", (("560170", "南方", 1),)),
     ("chengtong", "诚通央企科创", "theme", (("159335", "融通", 1),)),
 )
@@ -94,11 +93,14 @@ class Fund:
 FUNDS = {code: Fund(code, provider, group, label, role, floor * 1_000_000)
          for group, label, role, rows in GROUPS for code, provider, floor in rows}
 SYMBOLS = {fund.symbol: code for code, fund in FUNDS.items()}
+FUND_PLACEHOLDERS = ",".join("?" for _ in FUNDS)
 PRIMARY_CODES = tuple(code for code, fund in FUNDS.items() if fund.role == "main")
-CONTROL_CODES = tuple(code for code, fund in FUNDS.items() if fund.role == "control")
 MIN_DIRECTION_FUNDS = math.ceil(len(PRIMARY_CODES) * .8)
-PRIMARY_GROUP_COUNT = len({FUNDS[code].group for code in PRIMARY_CODES})
-SCORE_RATINGS = ((20, "strong_sell"), (40, "lean_sell"), (59, "neutral"), (79, "lean_buy"), (100, "strong_buy"))
+PRIMARY_GROUPS = {group: {code for code, _, _ in funds} for group, _, role, funds in GROUPS if role == "main"}
+PRIMARY_GROUP_COUNT = len(PRIMARY_GROUPS)
+MIN_DIRECTION_GROUPS = math.ceil(PRIMARY_GROUP_COUNT * .7)
+RECENT_DIRECTION_MINUTES = 15
+RECENT_DIRECTION_DELAY = 2
 
 
 @dataclass(frozen=True)
@@ -109,6 +111,9 @@ class Quote:
     change: float | None
     amount: int
     net_buy_estimate: int | None = None
+    volume_lots: float | None = None
+    outside_lots: float | None = None
+    inside_lots: float | None = None
 
 
 def minute_of(stamp):
@@ -151,6 +156,9 @@ def init_db(path):
             CREATE TABLE IF NOT EXISTS samples(
                 day TEXT, minute INTEGER, code TEXT, seconds INTEGER, amount INTEGER, price REAL,
                 PRIMARY KEY(day, minute, code));
+            CREATE TABLE IF NOT EXISTS etf_direction_samples(
+                day TEXT, minute INTEGER, code TEXT, seconds INTEGER, volume REAL, outside REAL, inside REAL,
+                PRIMARY KEY(day, minute, code));
             CREATE TABLE IF NOT EXISTS bars(
                 span INTEGER, day TEXT, minute INTEGER, code TEXT, amount INTEGER, price REAL, source TEXT,
                 PRIMARY KEY(span, day, minute, code));
@@ -163,6 +171,26 @@ def init_db(path):
             CREATE INDEX IF NOT EXISTS events_day ON events(day, last);
             CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT);
         """)
+
+
+def quote_direction_ratio(volume, outside, inside):
+    if (volume is not None and volume > 0 and outside is not None and inside is not None
+            and outside >= 0 and inside >= 0 and .8 <= (outside + inside) / volume <= 1.005):
+        return (outside - inside) / max(volume, outside + inside)
+    return None
+
+
+def interval_direction_bounds(volume, outside, inside):
+    if volume is None or volume <= 0 or outside is None or outside < 0 or inside is None or inside < 0:
+        return None
+    classified = outside + inside
+    if not .5 <= classified / volume <= 1.5:
+        return None
+    # The quote's total and side counters may update at different times.
+    # Assign the full difference to either side before confirming a direction.
+    net = outside - inside
+    difference = abs(volume - classified)
+    return max(-1, (net - difference) / volume), min(1, (net + difference) / volume)
 
 
 def parse_quotes(body, now):
@@ -186,11 +214,9 @@ def parse_quotes(body, now):
         if price and price > 0 and amount is not None and amount >= 0:
             # The quote reports volume in lots for total, outside (buy) and inside (sell).
             volume, outside, inside = map(finite, fields[6:9])
-            net = None
-            if (amount and volume and volume > 0 and outside is not None and inside is not None
-                    and outside >= 0 and inside >= 0 and .8 <= (outside + inside) / volume <= 1.005):
-                net = round(amount * (outside - inside) / max(volume, outside + inside))
-            yield Quote(code, stamp, price, finite(fields[32]), round(amount), net)
+            ratio = quote_direction_ratio(volume, outside, inside)
+            net = round(amount * ratio) if ratio is not None and amount > 0 else None
+            yield Quote(code, stamp, price, finite(fields[32]), round(amount), net, volume, outside, inside)
 
 
 def save_quotes(db, quotes, today):
@@ -228,6 +254,12 @@ def save_quotes(db, quotes, today):
             ON CONFLICT(day, minute, code) DO UPDATE SET seconds=excluded.seconds,
                 amount=excluded.amount, price=excluded.price WHERE excluded.seconds >= samples.seconds
         """, (qday, minute, quote.code, seconds, quote.amount, quote.price))
+        if quote.net_buy_estimate is not None and quote.volume_lots is not None:
+            db.execute("""
+                INSERT INTO etf_direction_samples VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(day,minute,code) DO UPDATE SET seconds=excluded.seconds, volume=excluded.volume,
+                    outside=excluded.outside, inside=excluded.inside WHERE excluded.seconds >= etf_direction_samples.seconds
+            """, (qday, minute, quote.code, seconds, quote.volume_lots, quote.outside_lots, quote.inside_lots))
 
 
 def finalize_minute(db, day, minute):
@@ -255,14 +287,15 @@ def window_history(db, day, minute, span, days=None):
     first = minute - 4 if span == 1 else minute
     if days is None:
         days = {row[0] for row in db.execute(
-            "SELECT DISTINCT day FROM bars WHERE day<? AND day>=? ORDER BY day DESC LIMIT ?",
-            (day, oldest, HISTORY_DAYS))}
+            f"SELECT DISTINCT day FROM bars WHERE day<? AND day>=? AND code IN ({FUND_PLACEHOLDERS}) "
+            "ORDER BY day DESC LIMIT ?",
+            (day, oldest, *FUNDS, HISTORY_DAYS))}
     result = defaultdict(dict)
-    for row in db.execute("""
+    for row in db.execute(f"""
         SELECT day,code,sum(amount) AS amount FROM bars
-        WHERE span=? AND minute BETWEEN ? AND ? AND day BETWEEN ? AND ?
+        WHERE span=? AND minute BETWEEN ? AND ? AND day BETWEEN ? AND ? AND code IN ({FUND_PLACEHOLDERS})
         GROUP BY day,code HAVING count(*)=?
-    """, (span, first, minute, oldest, day, 5 if span == 1 else 1)):
+    """, (span, first, minute, oldest, day, *FUNDS, 5 if span == 1 else 1)):
         if row["day"] == day or row["day"] in days:
             result[row["day"]][row["code"]] = row["amount"]
     return dict(result)
@@ -290,7 +323,9 @@ def score_windows(db, day, minute):
         basis = 1
         aligned = aligned_live.get(code, five.get(day, {}).get(code))
         aligned_history = [rows[code] for d, rows in five.items() if d != day and code in rows]
-        if len(history) < MIN_DAYS and len(aligned_history) > len(history):
+        rolling_ready = value is not None and len(history) >= MIN_DAYS and median(history) > 0
+        aligned_ready = aligned is not None and len(aligned_history) >= MIN_DAYS and median(aligned_history) > 0
+        if not rolling_ready and (aligned_ready or len(aligned_history) > len(history)):
             history, value, basis = aligned_history, aligned, 5
         med = median(history) if history else 0
         ready = value is not None and med > 0 and len(history) >= MIN_DAYS
@@ -410,10 +445,39 @@ def start_collector(path):
     worker = Thread(target=collect, args=(path, stop), name="etf-quotes", daemon=True)
     catchup = Thread(target=warm_minute_history, args=(path, stop), name="etf-history", daemon=True)
     reference = Thread(target=refresh_reference_data, args=(path, stop), name="etf-reference", daemon=True)
-    worker.start()
-    catchup.start()
-    reference.start()
-    return stop, (worker, catchup, reference)
+    market = Thread(target=collect_market_context, args=(path, stop), name="etf-market", daemon=True)
+    workers = (worker, catchup, reference, market)
+    for thread in workers:
+        thread.start()
+    return stop, workers
+
+
+def collect_market_context(path, stop):
+    loaded = set()
+    refreshed = None
+    with closing(connect(path)) as db, requests.Session() as client:
+        client.headers["User-Agent"] = "Mozilla/5.0"
+        while not stop.is_set():
+            now = datetime.now(TZ)
+            minute = minute_of(now)
+            active = now.weekday() < 5 and (570 <= minute <= 692 or 780 <= minute <= 906)
+            slot = (now.date(), minute // 2 if active else 0)
+            if slot != refreshed:
+                symbols = (benchmark.SYMBOL, *benchmark.MARKET_SYMBOLS)
+                for symbol in symbols:
+                    if stop.is_set():
+                        return
+                    try:
+                        rows = list(benchmark.fetch_market_minutes(client, symbol, now, symbol not in loaded))
+                        with db:
+                            db.executemany("INSERT OR REPLACE INTO etf_market_minutes VALUES (?,?,?,?,?)", rows)
+                        if rows:
+                            loaded.add(symbol)
+                    except (requests.RequestException, KeyError, TypeError, ValueError, sqlite3.Error) as error:
+                        LOG.warning("%s ETF market context: %s", symbol, error)
+                if len(loaded) == len(symbols):
+                    refreshed = slot
+            stop.wait(45)
 
 
 def refresh_reference_data(path, stop):
@@ -433,8 +497,9 @@ def refresh_reference_data(path, stop):
                 if archived != day and minute_of(now) >= CLOSE_MINUTE + 1:
                     if db.execute("SELECT 1 FROM bars WHERE span=1 AND day=? LIMIT 1", (day,)).fetchone():
                         warm_minute_history(path, stop)
-                        coverage = db.execute("SELECT count(*) FROM samples WHERE day=? AND minute=?",
-                                              (day, CLOSE_MINUTE)).fetchone()[0]
+                        coverage = db.execute(
+                            f"SELECT count(*) FROM samples WHERE day=? AND minute=? AND code IN ({FUND_PLACEHOLDERS})",
+                            (day, CLOSE_MINUTE, *FUNDS)).fetchone()[0]
                         if coverage == len(FUNDS) or minute_of(now) >= CLOSE_MINUTE + 30:
                             archived = day
                     else:
@@ -489,14 +554,16 @@ def tencent_history(client, fund, now, closing_samples):
                 previous = (minute, round(amount))
 
 
-def eastmoney_history(client, fund, today, limit=3000):
+def eastmoney_history(client, fund, today, limit=3000, *, through=None):
     response = client.get(HISTORY_URL, params={
         "secid": ("1." if fund.symbol.startswith("sh") else "0.") + fund.code,
-        "klt": 5, "fqt": 0, "lmt": limit, "end": "20500101",
+        "klt": 5, "fqt": 0, "lmt": limit, "end": through.strftime("%Y%m%d") if through else "20500101",
         "fields1": "f1,f2,f3,f4,f5,f6", "fields2": "f51,f52,f53,f54,f55,f56,f57",
     }, headers={"Referer": "https://quote.eastmoney.com/"}, timeout=8)
     response.raise_for_status()
     data = response.json()["data"]
+    if data is None:
+        return
     if data["code"] != fund.code:
         raise ValueError(f"Unexpected history code for {fund.code}")
     for raw in data["klines"]:
@@ -504,7 +571,8 @@ def eastmoney_history(client, fund, today, limit=3000):
         stamp = datetime.strptime(parts[0], "%Y-%m-%d %H:%M")
         minute = minute_of(stamp)
         price, amount = finite(parts[2]), finite(parts[6])
-        if (stamp.date() < today and minute % 5 == 0 and session_start(minute) is not None
+        if (stamp.date() < today and (through is None or stamp.date() <= through)
+                and minute % 5 == 0 and session_start(minute) is not None
                 and minute != 575 and price and price > 0 and amount is not None and amount >= 0):
             yield (5, stamp.date().isoformat(), minute, fund.code, round(amount), price, "eastmoney_5m")
 
@@ -527,7 +595,7 @@ def warm_minute_history(path, stop=None):
             db.executemany("INSERT OR REPLACE INTO bars VALUES (?,?,?,?,?,?,?)", history)
             db.executemany("INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?)", closing_samples)
             fold_through = as_of.date() if minute_of(as_of) > CLOSE_MINUTE else as_of.date() - timedelta(days=1)
-            archive_minutes(db, (fold_through - timedelta(days=8)).isoformat(), fold_through.isoformat())
+            archive_minutes(db, (fold_through - timedelta(days=8)).isoformat(), fold_through.isoformat(), FUNDS)
         LOG.info("ETF minute backfill: %s bars covering %s products", len(history), len({row[3] for row in history}))
     except sqlite3.Error:
         LOG.exception("ETF minute backfill could not be saved")
@@ -581,26 +649,59 @@ def direction_metrics(rows):
     return net, net / amount if amount else 0
 
 
-def pressure_score(ratio, buy_groups, sell_groups, multiple):
-    if ratio == 0:
-        return 50
-
-    same, opposite = (buy_groups, sell_groups) if ratio > 0 else (sell_groups, buy_groups)
-    net_strength = 30 * min(abs(ratio) / .20, 1)
-    breadth_strength = 10 * max(0, same - opposite) / PRIMARY_GROUP_COUNT
-    volume_strength = 10 * min(max(0, (multiple or 1) - 1), 1)
-    distance = net_strength + breadth_strength + volume_strength
-
-    if abs(ratio) < .05 or same < 3 or same <= opposite:
-        distance = min(distance, 9)
-    elif abs(ratio) < .12 or same < 4 or (multiple or 0) < 1.5:
-        distance = min(distance, 29)
-    return 50 + (1 if ratio > 0 else -1) * round(distance)
+def index_directions(valid, pool):
+    ratios = {}
+    for group, codes in PRIMARY_GROUPS.items():
+        selected = [row for row in valid if row["code"] in codes]
+        amount = sum(row["amount"] for row in pool if row["code"] in codes)
+        covered = sum(row["amount"] for row in selected)
+        if len(selected) >= math.ceil(len(codes) * .6) and covered > 0 and covered >= .8 * amount:
+            ratios[group] = direction_metrics(selected)[1]
+    return ratios
 
 
-def daily_assessment(db, day, window, now, profiles=None):
-    direction = {"rating": "unknown", "score": None, "coverage": 0,
-                 "universe": len(PRIMARY_CODES), "reason": "no_direction"}
+def recent_direction(db, day, end, codes):
+    session = session_start(end)
+    start = end - RECENT_DIRECTION_MINUTES
+    if session is None or start < session:
+        return None
+    if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='etf_direction_samples'").fetchone():
+        return None
+
+    pool = []
+    valid = []
+    for row in db.execute("""
+        SELECT a.code, a.amount-b.amount AS amount, x.volume-y.volume AS volume,
+               x.outside-y.outside AS outside, x.inside-y.inside AS inside
+        FROM samples a JOIN samples b ON b.day=a.day AND b.code=a.code AND b.minute=?
+        LEFT JOIN etf_direction_samples x ON x.day=a.day AND x.code=a.code AND x.minute=a.minute AND x.seconds=a.seconds
+        LEFT JOIN etf_direction_samples y ON y.day=b.day AND y.code=b.code AND y.minute=b.minute AND y.seconds=b.seconds
+        WHERE a.day=? AND a.minute=? AND a.amount>b.amount AND a.seconds>=a.minute*60-? AND b.seconds>=b.minute*60-?
+    """, (start, day, end, BOUNDARY_TOLERANCE, BOUNDARY_TOLERANCE)):
+        if row["code"] not in codes:
+            continue
+        pool.append(row)
+        bounds = interval_direction_bounds(row["volume"], row["outside"], row["inside"])
+        if bounds is not None:
+            lower, upper = (round(row["amount"] * fraction) for fraction in bounds)
+            valid.append({"code": row["code"], "amount": row["amount"], "net_buy_estimate": (lower + upper) / 2,
+                          "lower": lower, "upper": upper})
+    total = sum(row["amount"] for row in pool)
+    covered = sum(row["amount"] for row in valid)
+    if (len(valid) < MIN_DIRECTION_FUNDS or not total or covered < .8 * total
+            or len(index_directions(valid, pool)) < MIN_DIRECTION_GROUPS):
+        return None
+    lower_net = sum(row["lower"] for row in valid)
+    upper_net = sum(row["upper"] for row in valid)
+    net = max(0, lower_net) + min(0, upper_net)
+    return {"from": clock(start), "through": clock(end), "coverage": len(valid),
+            "turnoverCoveragePct": round(100 * covered / total, 1), "netBuyEstimate": net,
+            "netRatio": round(100 * net / covered, 1), "netRatioLow": round(100 * lower_net / covered, 1),
+            "netRatioHigh": round(100 * upper_net / covered, 1)}
+
+
+def direction_snapshot(db, day, window, now):
+    direction = {"coverage": 0, "universe": len(PRIMARY_CODES), "reason": "no_direction"}
     rows = list(db.execute("""
         SELECT d.*, q.price AS quote_price FROM daily_direction d
         LEFT JOIN quotes q ON q.code=d.code AND q.stamp=d.stamp WHERE d.day=?
@@ -614,6 +715,9 @@ def daily_assessment(db, day, window, now, profiles=None):
     market_open = any(start <= minute_of(now) < end for start, end in SESSIONS)
     if day == today and market_open and now - latest > timedelta(seconds=45):
         return {**direction, "reason": "stale"}
+    assessment_minute = minute_of(now if day == today else latest)
+    during_lunch = AM_SESSION[1] <= assessment_minute < PM_SESSION[0]
+    quote_cutoff = minute_of(latest)
     end_of_day = day < today or (day == today and minute_of(now) >= CLOSE_MINUTE)
     if end_of_day and (day == today or minute_of(latest) >= CLOSE_MINUTE):
         closes = {row["code"]: row for row in db.execute(
@@ -631,54 +735,127 @@ def daily_assessment(db, day, window, now, profiles=None):
         direction.update(asOf=day + "T15:00:00+08:00", quoteBasis="close")
     else:
         matched = [row for row in rows if abs(latest - datetime.fromisoformat(row["stamp"])) <= timedelta(seconds=30)]
+        direction["quoteBasis"] = "intraday"
+        if during_lunch:
+            morning_close = datetime.fromisoformat(f"{day}T{clock(AM_SESSION[1])}:00").replace(tzinfo=TZ)
+            afternoon_open = datetime.fromisoformat(f"{day}T{clock(PM_SESSION[0])}:00").replace(tzinfo=TZ)
+            near_close = morning_close - timedelta(seconds=BOUNDARY_TOLERANCE)
+            # During recess the two exchanges can publish the same session's closing quotes at different times.
+            morning = [row for row in rows if near_close <= datetime.fromisoformat(row["stamp"]) < afternoon_open]
+            if any(row["code"] in PRIMARY_CODES for row in morning):
+                matched = morning
+                quote_cutoff = AM_SESSION[1]
+                direction.update(asOf=morning_close.isoformat(timespec="seconds"), quoteBasis="morning_close")
     main = [row for row in matched if row["code"] in PRIMARY_CODES]
-    valid = [row for row in main if row["net_buy_estimate"] is not None and row["amount"] > 0]
+    valid = [row for row in main if row["net_buy_estimate"] is not None and row["amount"] > 0
+             and abs(row["net_buy_estimate"]) <= row["amount"]]
     turnover = sum(row["amount"] for row in main)
     direction.update(coverage=len(valid), turnover=turnover, turnoverCoverage=len(main))
     valid_turnover = sum(row["amount"] for row in valid)
-    if len(valid) < MIN_DIRECTION_FUNDS or not turnover or valid_turnover < .8 * turnover:
+    group_ratios = index_directions(valid, main)
+    direction.update(coveredGroups=len(group_ratios), groupUniverse=PRIMARY_GROUP_COUNT,
+                     directionTurnoverCoveragePct=round(100 * valid_turnover / turnover, 1) if turnover else 0)
+    if (len(valid) < MIN_DIRECTION_FUNDS or not turnover or valid_turnover < .8 * turnover
+            or len(group_ratios) < MIN_DIRECTION_GROUPS):
         return {**direction, "reason": "limited_coverage"}
     net, ratio = direction_metrics(valid)
-    group_flows = defaultdict(list)
-    for row in valid:
-        group_flows[FUNDS[row["code"]].group].append(row)
-    group_ratios = [direction_metrics(group)[1] for group in group_flows.values()]
-    buy_groups = sum(value >= .03 for value in group_ratios)
-    sell_groups = sum(value <= -.03 for value in group_ratios)
-
+    recent = None
     if window is not None:
-        if profiles is None or profiles.minute > minute_of(latest):
-            profiles = TurnoverProfiles(db, day, min(window, minute_of(latest)), minimum=MIN_DAYS, limit=HISTORY_DAYS)
-        main_codes = [row["code"] for row in valid]
-        direction.update(profiles.measure(main_codes))
-        control = [row for row in matched if row["code"] in CONTROL_CODES
-                   and row["net_buy_estimate"] is not None and row["amount"] > 0]
-        control = [row for row in control if profiles.measure([row["code"]]).get("multiple") is not None]
-        direction["controlCoverage"] = len(control)
-        if len(control) >= 3 and len({FUNDS[row["code"]].group for row in control}) >= 2:
-            control_codes = [row["code"] for row in control]
-            common = profiles.common(main_codes + control_codes)
-            same_sessions = profiles.matching_sessions(main_codes + control_codes, common)
-            comparable_main = profiles.measure(main_codes, common, same_sessions)
-            comparable_control = profiles.measure(control_codes, common, same_sessions)
-            control_multiple = comparable_control.get("multiple")
-            if comparable_main.get("multiple") and control_multiple:
-                relative = comparable_main["multiple"] / control_multiple
-                control_ratio = direction_metrics(control)[1]
-                direction.update(controlMultiple=control_multiple, relativeMultiple=round(relative, 2),
-                                 controlNetRatio=round(control_ratio * 100, 1))
-
-    score = pressure_score(ratio, buy_groups, sell_groups, direction.get("multiple"))
-    rating = next(label for limit, label in SCORE_RATINGS if score <= limit)
+        end = min(window, quote_cutoff)
+        expected_end = min(quote_cutoff, PM_SESSION[1])
+        if AM_SESSION[1] < expected_end <= PM_SESSION[0]:
+            expected_end = AM_SESSION[1]
+        if expected_end - end <= RECENT_DIRECTION_DELAY:
+            recent = recent_direction(db, day, end, {row["code"] for row in valid})
     direction.pop("reason")
-    return {**direction, "rating": rating, "score": score, "netBuyEstimate": net, "netRatio": round(ratio * 100, 1),
-            "buyGroups": buy_groups, "sellGroups": sell_groups}
+    return {**direction, "netBuyEstimate": net, "netRatio": round(ratio * 100, 1),
+            "indexNetRatio": round(mean(group_ratios.values()) * 100, 1), "recent": recent}
+
+
+def minute_evidence(db, day, through, end, history_days):
+    """Use actual one-minute bars and compare each minute to its own historical clock."""
+    days = [day, *tuple(history_days)[:10]]
+    date_params = ",".join("?" for _ in days)
+    code_params = ",".join("?" for _ in PRIMARY_CODES)
+    observations = defaultdict(lambda: defaultdict(dict))
+    for minute, session, code, amount in db.execute(f"""
+        SELECT minute,day,code,amount FROM bars
+        WHERE span=1 AND day IN ({date_params}) AND code IN ({code_params}) AND minute<=?
+          AND (minute BETWEEN 576 AND 690 OR minute BETWEEN 781 AND 897)
+    """, (*days, *PRIMARY_CODES, through)):
+        observations[minute][session][code] = amount
+    strongest = []
+    synchronized = []
+    for minute, sessions in observations.items():
+        current = sessions.get(day, {})
+        if end - 4 <= minute <= end and len(current) == len(PRIMARY_CODES):
+            strongest.append((sum(current.values()), minute))
+        if len(current) < MIN_DIRECTION_FUNDS:
+            continue
+        samples = [values for stamp, values in sessions.items() if stamp != day and current.keys() <= values.keys()]
+        if len(samples) < 3:
+            continue
+        movers = [code for code, amount in current.items() if amount >= max(
+            FUNDS[code].minimum / 5, VOLUME_ALERT * median(values[code] for values in samples))]
+        synchronized.append({"minute": minute, "codes": movers, "coverage": len(current),
+                             "baselineDays": len(samples), "amount": sum(current.values()),
+                             "concurrent": len(movers) >= SYNC_MINIMUM})
+    result = {}
+    if strongest:
+        amount, minute = max(strongest)
+        result["minutePeak"] = {"minute": minute, "amount": amount}
+    if synchronized:
+        result["minuteSync"] = max(synchronized, key=lambda signal: (len(signal["codes"]), signal["amount"]))
+    return result
+
+
+def daily_assessment(db, day, window, now, profiles=None, market=None):
+    if profiles is None:
+        profiles = TurnoverProfiles(db, day, window or 0, PRIMARY_CODES, minimum=MIN_DAYS, limit=HISTORY_DAYS)
+    result = activity_assessment(profiles, [FUNDS[code] for code in PRIMARY_CODES], day, market or {})
+    result["direction"] = direction_snapshot(db, day, window, now)
+    peak = result.get("peak")
+    if peak:
+        peak.update(minute_evidence(db, day, window or peak["end"], peak["end"], profiles.history))
+        inputs = result.pop("_directionInputs")
+        codes = set(inputs["codes"])
+        flow_end, quiet_end = inputs["flowEnd"], inputs["quietEnd"]
+        flow = recent_direction(db, day, flow_end, codes) if flow_end else None
+        quiet_flow = flow
+        if quiet_end != flow_end:
+            quiet_flow = recent_direction(db, day, quiet_end, codes) if quiet_end else None
+        signal = action_signal(result["volumeEvidence"], inputs["price"], flow, quiet_flow)
+        if signal["basis"] == "quiet_flow" and result["intervention"]["level"] in ("none", "uncertain"):
+            result["intervention"] = {"level": "slight", "basis": "quiet_flow"}
+        result.update(action=signal, rating=signal["kind"])
+    cutoff = result.get("through")
+    if cutoff is not None:
+        result.update(asOf=f"{day}T{clock(cutoff)}:00+08:00", quoteBasis="intraday")
+    today = now.date().isoformat()
+    if day < today or (day == today and minute_of(now) >= CLOSE_MINUTE):
+        closes = [row["amount"] for row in db.execute(
+            "SELECT code,amount FROM samples WHERE day=? AND minute=? AND seconds>=? AND amount>0",
+            (day, CLOSE_MINUTE, CLOSE_MINUTE * 60 - BOUNDARY_TOLERANCE)) if row["code"] in PRIMARY_CODES]
+        if len(closes) == len(PRIMARY_CODES):
+            result.update(turnover=sum(closes), turnoverBasis="close")
+            if cutoff is not None and cutoff >= PM_SESSION[1] - 2:
+                result.update(asOf=day + "T15:00:00+08:00", quoteBasis="close")
+    elif day == today and AM_SESSION[1] <= minute_of(now) < PM_SESSION[0] and cutoff == AM_SESSION[1]:
+        result["quoteBasis"] = "morning_close"
+    direction = result["direction"]
+    if ("turnover" not in result and direction.get("turnoverCoverage") == len(PRIMARY_CODES)
+            and direction.get("reason") not in ("stale", "closing_pending") and day == today):
+        result.update(turnover=direction["turnover"], turnoverBasis="quote", turnoverAsOf=direction["asOf"])
+    if "turnover" not in result and "comparableAmount" in result:
+        result.update(turnover=result["comparableAmount"], turnoverBasis="matched")
+    return result
 
 
 def empty_dashboard(day):
     return {"day": day, "days": [], "collector": None, "events": [],
             "funds": [fund_payload(fund) for fund in FUNDS.values()], "window": None,
-            "today": datetime.now(TZ).date().isoformat(), "assessment": {"rating": "unknown", "score": None},
+            "today": datetime.now(TZ).date().isoformat(),
+            "assessment": {"modelVersion": MODEL_VERSION, "rating": "unknown", "reason": "missing_bars"},
             "shareSeries": []}
 
 
@@ -701,13 +878,13 @@ def dashboard_data(path, day=None):
     if not path.is_file():
         return empty_dashboard(day)
     with closing(connect(path)) as db:
-        days = [row[0] for row in db.execute("""
+        days = [row[0] for row in db.execute(f"""
             SELECT day FROM (
-                SELECT DISTINCT day FROM bars
-                UNION SELECT DISTINCT substr(stamp,1,10) AS day FROM quotes
-                UNION SELECT DISTINCT day FROM daily_direction
+                SELECT DISTINCT day FROM bars WHERE code IN ({FUND_PLACEHOLDERS})
+                UNION SELECT DISTINCT substr(stamp,1,10) AS day FROM quotes WHERE code IN ({FUND_PLACEHOLDERS})
+                UNION SELECT DISTINCT day FROM daily_direction WHERE code IN ({FUND_PLACEHOLDERS})
             ) ORDER BY day DESC LIMIT 90
-        """)]
+        """, (*FUNDS, *FUNDS, *FUNDS))]
         day = day or (days[0] if days else None)
         data = empty_dashboard(day)
         data["days"] = days
@@ -718,34 +895,39 @@ def dashboard_data(path, day=None):
             return data
         quotes = {row["code"]: dict(row) for row in db.execute(
             "SELECT * FROM quotes WHERE substr(stamp,1,10)=?", (day,))}
-        bars = {row["code"]: dict(row) for row in db.execute("""
+        bars = {row["code"]: dict(row) for row in db.execute(f"""
             SELECT code,price,minute FROM (
                 SELECT code,price,minute,row_number() OVER(PARTITION BY code ORDER BY span,minute DESC) AS n
-                FROM bars WHERE day=?
+                FROM bars WHERE day=? AND code IN ({FUND_PLACEHOLDERS})
             ) WHERE n=1
-        """, (day,))}
+        """, (day, *FUNDS))}
         placeholders = ",".join("?" for _ in PRIMARY_CODES)
         common_window = db.execute(f"""
-            SELECT minute FROM bars WHERE span=1 AND day=? AND code IN ({placeholders})
-            GROUP BY minute HAVING count(*)>=? ORDER BY minute DESC LIMIT 1
+            SELECT minute FROM bars WHERE day=? AND code IN ({placeholders})
+            GROUP BY span,minute HAVING count(*)>=? ORDER BY minute DESC LIMIT 1
         """, (day, *PRIMARY_CODES, MIN_DIRECTION_FUNDS)).fetchone()
         window = common_window[0] if common_window else max((bar["minute"] for bar in bars.values()), default=None)
         continuous_window = min(window, PM_SESSION[1]) if window is not None else None
         metrics = score_windows(db, day, continuous_window)[0] if continuous_window is not None else {}
-        profiles = TurnoverProfiles(db, day, continuous_window or 0, minimum=MIN_DAYS, limit=HISTORY_DAYS)
+        profiles = TurnoverProfiles(db, day, continuous_window or 0, FUNDS, minimum=MIN_DAYS, limit=HISTORY_DAYS)
         disclosures, data["shareSeries"] = shares.disclosure_view(db, day, PRIMARY_CODES)
         recorded = {row["code"]: dict(row) for row in db.execute("SELECT * FROM daily_direction WHERE day=?", (day,))}
+        closes = {row["code"]: dict(row) for row in db.execute(
+            "SELECT code,amount,price FROM samples WHERE day=? AND minute=? AND seconds>=? AND amount>0",
+            (day, CLOSE_MINUTE, CLOSE_MINUTE * 60 - BOUNDARY_TOLERANCE))}
         for item in data["funds"]:
             code = item["code"]
             item["quote"] = quotes.get(code)
             item["bar"] = bars.get(code)
+            item["close"] = closes.get(code)
             item["metrics"] = metrics.get(code)
             item["dayTurnover"] = profiles.measure([code])
             item["recentTurnover"] = profiles.spark(code)
             item["direction"] = recorded.get(code)
             item["share"] = disclosures.get(code)
         data["window"] = clock(window) if window is not None else None
-        data["assessment"] = daily_assessment(db, day, continuous_window, datetime.now(TZ), profiles)
+        market = benchmark.market_context(db, path.parent, day, profiles.history) if continuous_window else None
+        data["assessment"] = daily_assessment(db, day, continuous_window, datetime.now(TZ), profiles, market)
         for event in db.execute("SELECT * FROM events WHERE day=? ORDER BY last DESC, amount DESC", (day,)):
             data["events"].append({
                 "group": event["group_id"], "first": clock(event["first"]), "last": clock(event["last"]),
@@ -787,10 +969,27 @@ if __name__ == "__main__":
     parser = ArgumentParser(description="Backfill local ETF minute bars and five-minute baselines")
     parser.add_argument("--db", type=Path, default=DB_PATH)
     parser.add_argument("--five-only", action="store_true", help="Only import five-minute reference bars")
+    parser.add_argument("--share-history", action="store_true", help="Backfill three years of daily ETF shares and index closes")
     parser.add_argument("--replay", metavar="YYYY-MM-DD", help="Recompute saved events from local minute bars")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     if args.replay:
         print(f"{args.replay}: {rebuild_events(args.db, args.replay)} replay events")
+    elif args.share_history:
+        init_db(args.db)
+        today = datetime.now(TZ).date()
+        first = evidence.history_start(today)
+        closes = benchmark.historical_closes(first - timedelta(days=14), today - timedelta(days=1))
+        if not closes or not any(day < first.isoformat() for _, day, _ in closes):
+            raise RuntimeError("无法确认历史交易日及起始日前一交易日")
+        start = max(day for _, day, _ in closes if day < first.isoformat())
+        closes = [row for row in closes if row[1] >= start]
+        with closing(connect(args.db)) as db:
+            with db:
+                db.executemany("INSERT OR IGNORE INTO etf_benchmark_closes VALUES (?,?,?)", closes)
+            shares.backfill_history(db, PRIMARY_CODES, [day for _, day, _ in closes])
+            rows = evidence.daily_history(db, today, PRIMARY_CODES)
+        print(f"ETF share history: {len(rows)} dates, {sum(row['total'] is not None for row in rows)} totals, "
+              f"{sum(row['net'] is not None for row in rows)} daily changes", flush=True)
     else:
         backfill(args.db, args.five_only)

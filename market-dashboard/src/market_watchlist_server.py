@@ -21,6 +21,7 @@ from urllib3.util.retry import Retry
 
 from market_index_market import index_market_data
 from market_index_valuation import INDICES, index_valuation_data
+from market_etf_history import HistoryBackfill
 from market_etf_monitor import DB_PATH as ETF_DB_PATH
 from market_etf_monitor import dashboard_data as etf_dashboard_data
 from market_etf_monitor import evidence_data, replay_data, start_collector
@@ -1020,11 +1021,16 @@ class WatchlistHTTPServer(ThreadingHTTPServer):
         watchlist_storage_path: Path,
         instance_token: str = "",
     ):
+        self.etf_history = HistoryBackfill()
         super().__init__(address, handler)
         self.dashboard_path = dashboard_path
         self.watchlist_storage_path = watchlist_storage_path
         self.instance_token = instance_token
         self.etf_monitor_path = ETF_DB_PATH
+
+    def server_close(self):
+        self.etf_history.close()
+        super().server_close()
 
 
 class WatchlistHandler(BaseHTTPRequestHandler):
@@ -1073,6 +1079,10 @@ class WatchlistHandler(BaseHTTPRequestHandler):
                     payload = evidence_data(self.server.etf_monitor_path)
                 else:
                     payload = etf_dashboard_data(self.server.etf_monitor_path, day)
+                    if day:
+                        download = self.server.etf_history.request(self.server.etf_monitor_path, payload)
+                        if download:
+                            payload["historyDownload"] = download
             except ValueError:
                 self._send_json({"error": "日期或 ETF 代码无效"}, 400)
             except (OSError, sqlite3.Error) as error:

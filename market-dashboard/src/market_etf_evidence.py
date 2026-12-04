@@ -67,10 +67,14 @@ def holdings(funds):
     ]
 
 
-def daily_history(db, through, primary):
+def history_start(through):
     first_year = through.year - 3
     first_day = min(through.day, monthrange(first_year, through.month)[1])
-    first = through.replace(year=first_year, day=first_day).isoformat()
+    return through.replace(year=first_year, day=first_day)
+
+
+def daily_history(db, through, primary):
+    first = history_start(through).isoformat()
     # Include a prior disclosure to calculate the first plotted change.
     previous = db.execute(
         "SELECT max(day) FROM etf_share_disclosures WHERE day < ?", (first,)
@@ -83,8 +87,9 @@ def daily_history(db, through, primary):
             UNION SELECT day FROM bars WHERE span=1 AND day BETWEEN ? AND ?
             UNION SELECT day FROM bars WHERE span=5 AND day BETWEEN ? AND ?
             UNION SELECT day FROM events WHERE day BETWEEN ? AND ?
+            UNION SELECT day FROM etf_benchmark_closes WHERE day BETWEEN ? AND ?
         ) ORDER BY day
-    """, (start, end, start, end, start, end, start, end))]
+    """, (start, end, start, end, start, end, start, end, start, end))]
     shares = {}
     for row in db.execute("SELECT day,code,shares FROM etf_share_disclosures WHERE day BETWEEN ? AND ?", (start, end)):
         shares.setdefault(row["day"], {})[row["code"]] = row["shares"]

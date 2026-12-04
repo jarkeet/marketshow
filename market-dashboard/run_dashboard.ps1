@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 $srcDir = Join-Path $PSScriptRoot "src"
 $dataDir = Join-Path $PSScriptRoot "data"
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
@@ -37,13 +37,14 @@ if (-not $pythonExecutable) {
 }
 
 try {
-    & $pythonExecutable @pythonArguments -c "import numpy, pandas, requests" 2>$null
+    & $pythonExecutable @pythonArguments -c "import numpy, pandas, requests; from pypdf import PdfReader" 2>$null
     if ($LASTEXITCODE -ne 0) {
         throw "missing dependencies"
     }
 }
 catch {
-    Wait-BeforeExit "Missing dependencies. Run: python -m pip install numpy pandas requests openpyxl xlrd"
+    $pipArguments = ($pythonArguments + @("-m pip install numpy pandas requests openpyxl xlrd pypdf")) -join " "
+    Wait-BeforeExit "Missing dependencies. In PowerShell, run: & '$pythonExecutable' $pipArguments"
     exit 1
 }
 
@@ -219,22 +220,25 @@ if ($LASTEXITCODE -ne 0) {
 
 $serverArguments = @()
 $serverArguments += $pythonArguments
-$serverArguments += $watchlistServerScript
+$serverArguments += "-X", "utf8"
+$serverArguments += '"{0}"' -f $watchlistServerScript
 $serverArguments += "--dashboard"
-$serverArguments += $dashboardPath
+$serverArguments += '"{0}"' -f $dashboardPath
 $serverArguments += "--port"
 $serverArguments += "$dashboardPort"
 $serverInstanceToken = [Guid]::NewGuid().ToString("N")
 $serverArguments += "--instance-token"
 $serverArguments += $serverInstanceToken
-$serverProcess = Start-Process -FilePath $pythonExecutable `
-    -ArgumentList $serverArguments -PassThru -WindowStyle Hidden
+$serverErrorLog = Join-Path $dataDir "market_watchlist_server.stderr.log"
 
+$serverReady = $false
 try {
-    $serverReady = $false
+    $serverProcess = Start-Process -FilePath $pythonExecutable `
+        -ArgumentList $serverArguments -RedirectStandardError $serverErrorLog -PassThru -WindowStyle Hidden
     for ($attempt = 0; $attempt -lt 20; $attempt++) {
         if ($serverProcess.HasExited) {
-            throw "The new dashboard server exited before becoming ready."
+            Get-Content -LiteralPath $serverErrorLog -Encoding UTF8 -Tail 25 | ForEach-Object { Write-Host $_ }
+            throw "The dashboard server exited with code $($serverProcess.ExitCode) before becoming ready."
         }
         try {
             $health = Invoke-WebRequest -UseBasicParsing -Uri "${dashboardBaseUrl}health" -TimeoutSec 1
@@ -281,7 +285,7 @@ try {
 
     Write-Host ""
     Write-Host "The dashboard is ready; the browser opener is handling the new tab." -ForegroundColor Green
-    Write-Host "The opened page is based on the latest intraday snapshot."
+    Write-Host "The page shows the latest completed trading day while waiting for intraday quotes."
     Write-Host "The watchlist supports code/name/pinyin/English search across A/HK/US/KR."
     Write-Host "New additions fetch quotes immediately; no dashboard restart is needed."
     Write-Host "Intraday sources refresh every 60 seconds; SWA and CSI official valuation series refresh once daily."
@@ -310,6 +314,12 @@ try {
     Write-Host "The dashboard server is still running at $dashboardUrl" -ForegroundColor Green
     Write-Host "Press Enter to stop the server and close this launcher."
     [void](Read-Host)
+}
+catch {
+    if (-not $serverReady) {
+        Set-Content -LiteralPath $startupFailureSignal -Value (Get-Date).ToString("o")
+    }
+    throw
 }
 finally {
     if ($serverProcess -and -not $serverProcess.HasExited) {

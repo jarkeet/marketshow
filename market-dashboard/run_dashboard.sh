@@ -24,8 +24,8 @@ else
     pause_on_error "未找到 Python 3。请先安装 python3。"
 fi
 
-if ! "$PYTHON_BIN" -c "import numpy, pandas, requests" >/dev/null 2>&1; then
-    pause_on_error "缺少依赖，请执行：$PYTHON_BIN -m pip install numpy pandas requests openpyxl xlrd"
+if ! "$PYTHON_BIN" -c "import numpy, pandas, requests; from pypdf import PdfReader" >/dev/null 2>&1; then
+    pause_on_error "缺少依赖，请执行：$PYTHON_BIN -m pip install numpy pandas requests openpyxl xlrd pypdf"
 fi
 
 DASHBOARD_PATH="$DATA_DIR/market_sentiment_dashboard.html"

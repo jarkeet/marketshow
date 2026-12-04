@@ -18,10 +18,12 @@ from datetime import datetime, time, timedelta
 from io import StringIO
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import requests
 
 from market_breadth_short_term import HEADERS, QUOTE_URL
+from market_turnover_projection import market_minute, turnover_projection
 from market_turnover_sentiment import hs_a_share_turnover, turnover_sentiment
 
 
@@ -51,6 +53,7 @@ QUOTE_COLUMNS = [
     "high", "low", "amount_wan", "limit_up_price", "limit_down_price",
     "quote_time",
 ]
+WAITING_FOR_INTRADAY = "等待盘中行情"
 
 
 def _session():
@@ -300,6 +303,11 @@ def _rank_industry_rows(rows, top_n, source, source_note=""):
     }
 
 
+def _industry_number(value, default=0.0):
+    number = pd.to_numeric(value, errors="coerce")
+    return float(number) if pd.notna(number) and math.isfinite(number) else default
+
+
 def fetch_ths_industry_heatmap(top_n=12):
     """同花顺行业板块排名；使用普通页面，避开需登录态的 Ajax 接口。"""
     rows = []
@@ -318,10 +326,9 @@ def fetch_ths_industry_heatmap(top_n=12):
             raise RuntimeError(f"同花顺行业第 {page} 页表格结构异常")
         table = tables[0]
         for values in table.itertuples(index=False, name=None):
-            try:
-                change_pct = float(values[2])
-                amount_yi = float(values[4])
-            except (TypeError, ValueError):
+            change_pct = _industry_number(values[2], None)
+            amount_yi = _industry_number(values[4], None)
+            if change_pct is None or amount_yi is None:
                 continue
             rows.append({
                 "code": "",
@@ -329,15 +336,11 @@ def fetch_ths_industry_heatmap(top_n=12):
                 "change_pct": change_pct,
                 "amount_yi": amount_yi,
                 "market_cap_yi": 0.0,
-                "net_inflow_yi": (
-                    float(values[5]) if pd.notna(values[5]) else 0.0
-                ),
-                "up_count": int(float(values[6])) if pd.notna(values[6]) else 0,
-                "down_count": int(float(values[7])) if pd.notna(values[7]) else 0,
+                "net_inflow_yi": _industry_number(values[5]),
+                "up_count": int(_industry_number(values[6])),
+                "down_count": int(_industry_number(values[7])),
                 "leader": str(values[9]).strip() if pd.notna(values[9]) else "",
-                "leader_change_pct": (
-                    float(values[11]) if pd.notna(values[11]) else 0.0
-                ),
+                "leader_change_pct": _industry_number(values[11]),
             })
     return _rank_industry_rows(
         rows, top_n, "同花顺",
@@ -360,23 +363,20 @@ def fetch_eastmoney_industry_heatmap(top_n=12):
     rows, seen_names = [], set()
     for item in payload:
         name = str(item.get("f14") or "").strip()
-        try:
-            change_pct = float(item.get("f3"))
-        except (TypeError, ValueError):
-            continue
-        if not name or name in seen_names:
+        change_pct = _industry_number(item.get("f3"), None)
+        if change_pct is None or not name or name in seen_names:
             continue
         seen_names.add(name)
         rows.append({
             "code": str(item.get("f12") or ""),
             "name": name,
             "change_pct": change_pct,
-            "amount_yi": float(item.get("f6") or 0) / 1e8,
-            "market_cap_yi": float(item.get("f20") or 0) / 1e8,
-            "up_count": int(item.get("f104") or 0),
-            "down_count": int(item.get("f105") or 0),
+            "amount_yi": _industry_number(item.get("f6")) / 1e8,
+            "market_cap_yi": _industry_number(item.get("f20")) / 1e8,
+            "up_count": int(_industry_number(item.get("f104"))),
+            "down_count": int(_industry_number(item.get("f105"))),
             "leader": str(item.get("f140") or ""),
-            "leader_change_pct": float(item.get("f136") or 0),
+            "leader_change_pct": _industry_number(item.get("f136")),
         })
     return _rank_industry_rows(rows, top_n, "东方财富")
 
@@ -667,147 +667,47 @@ def _intraday_amount_map(code):
 
 
 def fetch_same_time_turnover(now, current_amount_yi=None):
-    """用沪指+深证综指比较今日和上一交易日同一分钟的累计成交额。
-
-    腾讯分钟接口的成交额为当日累计值，且 09:30 的首个点已经包含集合
-    竞价；因此它只能用于同一时点对比，不能直接按开盘后的分钟数线性外推。
-    """
-    market_days = {
-        code: _intraday_amount_map(code)
-        for code in ("sh000001", "sz399106")
-    }
-    common_dates = set.intersection(*(set(days) for days in market_days.values()))
+    """Compare matching trading times. Keep this separate from the full-day projection."""
+    sh, sz = (_intraday_amount_map(code) for code in ("sh000001", "sz399106"))
     today = now.strftime("%Y%m%d")
-    if today not in common_dates:
-        raise RuntimeError("腾讯分钟成交额尚未返回今日数据")
-    previous_dates = sorted(date for date in common_dates if date < today)
-    if not previous_dates:
-        raise RuntimeError("腾讯分钟成交额未返回上一交易日数据")
-    previous_date = previous_dates[-1]
-    previous_minutes = set.intersection(*(
-        set(market_days[code][previous_date]) for code in market_days
-    ))
-    # 避开尚未走完的当前分钟。实时全市场报价可直接作为当前累计成交额，
-    # 分钟指数数据只用于取得上一交易日的同时间参照，避免其延迟拖慢页面。
-    target_minute = (now - timedelta(minutes=1)).strftime("%H%M")
-    comparable_minutes = sorted(
-        minute for minute in previous_minutes if minute <= target_minute
-    )
-    if not comparable_minutes:
-        raise RuntimeError(f"当前 {target_minute} 尚无可比较的分钟成交额")
-    comparison_minute = comparable_minutes[-1]
-    if current_amount_yi is None:
-        if not all(comparison_minute in market_days[code][today] for code in market_days):
-            raise RuntimeError(f"今日 {comparison_minute} 尚无指数分钟成交额")
-        current_yi = sum(
-            market_days[code][today][comparison_minute] for code in market_days
-        )
-    else:
-        current_yi = float(current_amount_yi)
-    previous_yi = sum(
-        market_days[code][previous_date][comparison_minute] for code in market_days
-    )
-    previous_close_yi = sum(
-        market_days[code][previous_date][max(market_days[code][previous_date])]
-        for code in market_days
-    )
-    if previous_yi <= 0:
-        raise RuntimeError("上一交易日分钟成交额无法用于盘中成交额预估")
-    delta_yi = current_yi - previous_yi
-    delta_pct = delta_yi / previous_yi * 100 if previous_yi else float("nan")
+    completed = sorted(day for day in sh.keys() & sz.keys() if day < today
+                       and "1500" in sh[day] and "1500" in sz[day])
+    if not completed:
+        raise RuntimeError("腾讯分钟成交额未返回完整的上一交易日")
+    minute = market_minute(now)
+
+    def same_time(day):
+        clocks = sorted(sh[day].keys() & sz[day].keys())
+        if not clocks:
+            raise RuntimeError(f"{day} 沪深分钟成交额时间不重合")
+        minutes = [int(clock[:2]) * 60 + int(clock[2:]) for clock in clocks]
+        combined = [sh[day][clock] + sz[day][clock] for clock in clocks]
+        return float(np.interp(minute, minutes, combined))
+
+    previous_day = completed[-1]
+    previous = same_time(previous_day)
+    if previous <= 0:
+        raise RuntimeError("上一交易日同时间成交额不可用")
+    current = float(current_amount_yi) if current_amount_yi is not None else same_time(today)
+    recent_progress = []
+    for day in completed:
+        close = sh[day]["1500"] + sz[day]["1500"]
+        sample = same_time(day)
+        if 0 < sample <= close and len(sh[day]) >= 240 and len(sz[day]) >= 240:
+            recent_progress.append(sample / close)
+    delta = current - previous
+    hour, minutes = divmod(int(minute), 60)
     return {
-        "same_time_amount_yi": current_yi,
-        "previous_same_time_amount_yi": previous_yi,
-        "same_time_amount_delta_yi": delta_yi,
-        "same_time_amount_delta_pct": delta_pct,
-        "same_time_volume_state": "放量" if delta_yi >= 0 else "缩量",
-        "comparison_time": f"{comparison_minute[:2]}:{comparison_minute[2:]}",
-        "comparison_previous_date": pd.to_datetime(previous_date).strftime("%Y-%m-%d"),
-        "previous_close_amount_yi": previous_close_yi,
-        "turnover_comparison_method": "昨日同一时点分钟成交额",
+        "same_time_amount_yi": current,
+        "previous_same_time_amount_yi": previous,
+        "same_time_amount_delta_yi": delta,
+        "same_time_amount_delta_pct": delta / previous * 100,
+        "same_time_volume_state": "放量" if delta >= 0 else "缩量",
+        "comparison_time": f"{hour:02d}:{minutes:02d}",
+        "comparison_previous_date": pd.to_datetime(previous_day).strftime("%Y-%m-%d"),
         "turnover_comparison_warning": "",
+        "recent_progress": recent_progress,
     }
-
-
-def _fallback_same_time_turnover(now, current_amount_yi, turnover, cache_file, error):
-    """分钟接口异常时，使用最近成功快照；无缓存时使用保守时段进度。"""
-    completed = turnover.loc[
-        turnover.date.dt.normalize() < pd.Timestamp(now.date()), ["date", "amount_yi"]
-    ].dropna()
-    if completed.empty:
-        raise RuntimeError("无上一完整交易日成交额，无法降级预估") from error
-    previous = completed.sort_values("date").iloc[-1]
-    previous_full_yi = float(previous.amount_yi)
-    minute = now.hour * 60 + now.minute
-    is_closed_or_weekend = now.weekday() >= 5 or minute >= 900
-    if is_closed_or_weekend:
-        progress = 1.0
-        method = "休市/盘后按实际全天成交额"
-    else:
-        anchors = [(565, .02), (570, .04), (600, .23), (630, .37), (660, .48),
-                   (690, .56), (780, .56), (810, .67), (840, .78), (870, .89), (900, 1.0)]
-        curve_progress = anchors[-1][1]
-        for (lm, lr), (rm, rr) in zip(anchors, anchors[1:]):
-            if minute <= anchors[0][0]:
-                curve_progress = anchors[0][1]
-                break
-            if lm <= minute <= rm:
-                curve_progress = lr + (minute - lm) / max(rm - lm, 1) * (rr - lr)
-                break
-        progress = curve_progress
-        method = "交易时段进度曲线降级估算"
-        cache_path = Path(cache_file)
-        if cache_path.exists():
-            try:
-                cached = pd.read_csv(cache_path).tail(1).iloc[0]
-                cached_time = pd.to_datetime(cached.get("snapshot_time"), errors="coerce")
-                cached_previous = pd.to_numeric(cached.get("previous_same_time_amount_yi"), errors="coerce")
-                cached_full = pd.to_numeric(cached.get("turnover_projection_base_yi"), errors="coerce")
-                cached_method = str(cached.get("turnover_projection_method") or "")
-                # 仅复用来自真实分钟线的近期缓存，且进度不低于当前时段曲线的一半，避免早盘 2% 降级值滚雪球锁死全天
-                if (pd.notna(cached_time) and cached_time.date() == now.date()
-                        and "降级" not in cached_method
-                        and pd.notna(cached_previous) and cached_previous > 0
-                        and pd.notna(cached_full) and cached_full > 0
-                        and timedelta(0) <= now - cached_time.to_pydatetime() <= timedelta(minutes=20)):
-                    cached_progress = min(1.0, max(.01, float(cached_previous / cached_full)))
-                    if cached_progress >= curve_progress * 0.5:
-                        progress = cached_progress
-                        method = "最近成功快照成交进度降级估算"
-            except (OSError, ValueError, TypeError, IndexError, pd.errors.ParserError):
-                pass
-    previous_yi = previous_full_yi * progress
-    delta_yi = float(current_amount_yi) - previous_yi
-    comparison_minute = (now - timedelta(minutes=1)).strftime("%H%M")
-    return {
-        "same_time_amount_yi": float(current_amount_yi),
-        "previous_same_time_amount_yi": previous_yi,
-        "same_time_amount_delta_yi": delta_yi,
-        "same_time_amount_delta_pct": delta_yi / previous_yi * 100,
-        "same_time_volume_state": "放量" if delta_yi >= 0 else "缩量",
-        "comparison_time": f"{comparison_minute[:2]}:{comparison_minute[2:]}",
-        "comparison_previous_date": pd.Timestamp(previous.date).strftime("%Y-%m-%d"),
-        "previous_close_amount_yi": previous_full_yi,
-        "turnover_comparison_method": method,
-        "turnover_comparison_warning": f"{type(error).__name__}: {error}",
-    }
-
-
-def project_full_day_turnover(current_same_time_yi, previous_same_time_yi,
-                              previous_full_day_yi):
-    """按上一交易日同一时点的成交进度预估全天成交额。
-
-    这会把集合竞价纳入与昨日相同的进度曲线，避免开盘初期把累计成交额按
-    9:30 后的少量分钟错误放大。三个输入的单位均为亿元。
-    """
-    current_same_time_yi = float(current_same_time_yi)
-    previous_same_time_yi = float(previous_same_time_yi)
-    previous_full_day_yi = float(previous_full_day_yi)
-    if current_same_time_yi < 0 or previous_same_time_yi <= 0:
-        raise ValueError("同一时点成交额必须为非负值，且上一交易日成交额必须大于零")
-    if previous_full_day_yi < previous_same_time_yi:
-        raise ValueError("上一交易日全天成交额不能小于同一时点累计成交额")
-    return current_same_time_yi / previous_same_time_yi * previous_full_day_yi
 
 
 def fetch_index_snapshot(now):
@@ -900,6 +800,21 @@ def _percentile_with_today(history, column, value, window=120):
     return combined.rank(pct=True).iloc[-1] * 100
 
 
+def _waiting_intraday_snapshot(now, cached_snapshot):
+    row = {
+        "date": pd.Timestamp(now.date()),
+        "snapshot_time": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "data_status": WAITING_FOR_INTRADAY,
+    }
+    if cached_snapshot is not None:
+        # 保留可供下次刷新使用的附属数据，避免把上一轮评分写成当日行情。
+        for key in ("main_net_yi", "fund_flow_time", "index_snapshot_json", "industry_heatmap_json",
+                    "ths_hot_rankings_json", "dragon_tiger_top5_json"):
+            if key in cached_snapshot and pd.notna(cached_snapshot[key]):
+                row[key] = cached_snapshot[key]
+    return pd.DataFrame([row])
+
+
 def build_intraday_snapshot(
     universe_file="market_stock_universe.csv",
     kline_file="market_stock_daily_cache.csv.gz",
@@ -909,25 +824,6 @@ def build_intraday_snapshot(
     workers=12,
 ):
     now = datetime.now()
-    universe = pd.read_csv(universe_file, dtype={"code": str})
-    quotes = fetch_market_snapshot(universe, workers)
-    # 成交额历史文件是沪深 A 股口径，不能把北交所成交额混入同比和全天投影。
-    hs_quotes = quotes.loc[quotes.secid.str.startswith(("sh", "sz"))]
-    quote_amount_yi = float(hs_quotes.amount_wan.sum() / 10000)
-    quote_timestamp = _latest_quote_timestamp(quotes, datetime.now())
-    turnover = pd.read_csv(turnover_file, parse_dates=["date"]).sort_values("date")
-    try:
-        turnover_comparison = fetch_same_time_turnover(
-            quote_timestamp, current_amount_yi=quote_amount_yi
-        )
-    except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
-        turnover_comparison = _fallback_same_time_turnover(
-            quote_timestamp, quote_amount_yi, turnover, intraday_cache_file, exc
-        )
-        print(
-            "[WARN] minute turnover comparison degraded: "
-            f"{turnover_comparison['turnover_comparison_method']}; {exc}"
-        )
     cached_snapshot = None
     cache_path = Path(intraday_cache_file)
     if cache_path.exists():
@@ -938,6 +834,46 @@ def build_intraday_snapshot(
         except (OSError, ValueError, pd.errors.ParserError):
             pass
 
+    # 09:25 集合竞价撮合前仍可能收到带昨收或昨日成交量的报价。
+    if now.weekday() >= 5 or now.time() < time(9, 25):
+        return _waiting_intraday_snapshot(now, cached_snapshot)
+
+    universe = pd.read_csv(universe_file, dtype={"code": str})
+    quotes = fetch_market_snapshot(universe, workers)
+    quote_dates = pd.to_datetime(quotes.quote_time, format="%Y%m%d%H%M%S", errors="coerce").dt.normalize()
+    # 停牌、隔日报价和当日尚未成交的证券均不参与当日涨跌统计。
+    active_quotes = quotes.loc[
+        quote_dates.eq(pd.Timestamp(now.date())) & (quotes.volume_lot > 0) & (quotes.amount_wan > 0)
+    ].copy()
+    if active_quotes.empty:
+        return _waiting_intraday_snapshot(now, cached_snapshot)
+    no_trade_count = len(quotes) - len(active_quotes)
+
+    kline = pd.read_csv(kline_file, parse_dates=["date"], dtype={"code": str})
+    states = _history_state(kline)
+    if states.empty:
+        return _waiting_intraday_snapshot(now, cached_snapshot)
+    current = active_quotes.merge(states, on="secid", how="inner")
+    if current.empty:
+        return _waiting_intraday_snapshot(now, cached_snapshot)
+
+    # 成交额历史文件是沪深 A 股口径，不能把北交所成交额混入同比和全天投影。
+    hs_quotes = active_quotes.loc[active_quotes.secid.str.startswith(("sh", "sz"))]
+    quote_amount_yi = float(hs_quotes.amount_wan.sum() / 10000)
+    quote_timestamp = _latest_quote_timestamp(quotes, datetime.now())
+    turnover = pd.read_csv(turnover_file, parse_dates=["date"]).sort_values("date")
+    try:
+        turnover_comparison = fetch_same_time_turnover(
+            quote_timestamp, current_amount_yi=quote_amount_yi
+        )
+    except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
+        turnover_comparison = {"turnover_comparison_warning": str(exc)}
+        print(f"[WARN] previous-session turnover comparison unavailable: {exc}")
+    recent_progress = turnover_comparison.pop("recent_progress", ())
+    projected_amount_yi, projection_method, projection_progress, projection_days = turnover_projection(
+        quote_timestamp, quote_amount_yi, turnover,
+        Path(turnover_file).with_name("market_turnover_5m_profile.csv"), recent_progress,
+    )
     try:
         dragon_tiger_top5 = fetch_dragon_tiger_top5(quote_timestamp)
     except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
@@ -1003,15 +939,6 @@ def build_intraday_snapshot(
         except (TypeError, json.JSONDecodeError):
             ths_hot_rankings = {}
         print(f"[WARN] hot rankings degraded to cache: {exc}")
-    kline = pd.read_csv(kline_file, parse_dates=["date"], dtype={"code": str})
-    states = _history_state(kline)
-    # 停牌或当日尚无成交的证券常保留昨收和 0% 涨跌幅，不能归入“平盘”。
-    # 主流行情终端的涨跌家数口径只统计当日已有实际成交的证券。
-    active_quotes = quotes.loc[
-        (quotes.volume_lot > 0) & (quotes.amount_wan > 0)
-    ].copy()
-    no_trade_count = len(quotes) - len(active_quotes)
-    current = active_quotes.merge(states, on="secid", how="inner")
     # 涨跌分布只依赖实时行情及交易所涨跌停价，使用所有有效的沪深北报价；
     # 均线、昨日涨停等历史指标仍使用拥有日 K 状态的子集。
     distribution_market = active_quotes.copy()
@@ -1136,24 +1063,7 @@ def build_intraday_snapshot(
         raise RuntimeError("涨跌幅分布分箱未覆盖全部有效股票")
 
     daily = pd.read_csv(daily_file, parse_dates=["date"]).sort_values("date")
-   # 当前累计成交额取全市场实时报价汇总；昨日同时间比较仍使用指数分钟线。
     actual_amount_yi = quote_amount_yi
-    previous_date = pd.Timestamp(turnover_comparison["comparison_previous_date"])
-    previous_official = turnover.loc[
-        turnover.date.dt.normalize() == previous_date,
-        "amount_yi",
-    ]
-    # 优先使用两所正式收盘口径；缓存意外缺失时，才降级为腾讯上一交易日收盘值。
-    previous_full_day_yi = (
-        float(previous_official.iloc[-1])
-        if not previous_official.empty
-        else float(turnover_comparison["previous_close_amount_yi"])
-    )
-    projected_amount_yi = project_full_day_turnover(
-        actual_amount_yi,
-        turnover_comparison["previous_same_time_amount_yi"],
-        previous_full_day_yi,
-    )
     projected_turnover = pd.concat(
         [
             turnover.loc[
@@ -1248,7 +1158,8 @@ def build_intraday_snapshot(
     # 净流入占成交额 +5% 对应100分，-5%对应0分，中性为50分。
     capital_score = max(0, min(100, 50 + 10 * main_net_ratio_pct))
     liquidity_state = (
-        "明显缩量" if vs_ma20 < 0.75 else "缩量" if vs_ma20 < 0.95
+        "等待全天成交额估算" if not math.isfinite(vs_ma20)
+        else "明显缩量" if vs_ma20 < 0.75 else "缩量" if vs_ma20 < 0.95
         else "常态" if vs_ma20 <= 1.10 else "温和放量" if vs_ma20 <= 1.35 else "显著放量"
     )
 
@@ -1266,11 +1177,9 @@ def build_intraday_snapshot(
         "actual_amount_time": quote_timestamp.strftime("%H:%M:%S"),
         "projected_amount_yi": projected_amount_yi,
         "amount_yi": projected_amount_yi,
-        "turnover_projection_method": turnover_comparison.get(
-            "turnover_comparison_method", "昨日同一时点成交进度校准"
-        ),
-        "turnover_projection_base_date": previous_date.strftime("%Y-%m-%d"),
-        "turnover_projection_base_yi": previous_full_day_yi,
+        "turnover_projection_method": projection_method,
+        "turnover_projection_progress": projection_progress,
+        "turnover_projection_days": projection_days,
         "ma20_yi": ma20_yi,
         "vs_ma20": vs_ma20,
         "previous_ma5_yi": liquidity_snapshot.previous_ma5_yi,
@@ -1503,14 +1412,17 @@ def main():
                 args.dashboard_output,
             )
             row = snapshot.iloc[0]
-            print(
-                f"intraday snapshot written: {args.output}; {row.snapshot_time}; "
-                f"liquidity={row.liquidity_score:.2f}, breadth={row.breadth_score:.2f}, "
-                f"short={row.short_term_score:.2f}, momentum={row.momentum_score:.2f}, "
-                f"capital-proxy={row.capital_score:.2f}, "
-                f"main-net={row.main_net_yi:+.2f} yi; "
-                f"dashboard={args.dashboard_output}"
-            )
+            if row.data_status == WAITING_FOR_INTRADAY:
+                print(f"{row.snapshot_time} {WAITING_FOR_INTRADAY}，已生成最近完整交易日看板：{args.dashboard_output}")
+            else:
+                print(
+                    f"intraday snapshot written: {args.output}; {row.snapshot_time}; "
+                    f"liquidity={row.liquidity_score:.2f}, breadth={row.breadth_score:.2f}, "
+                    f"short={row.short_term_score:.2f}, momentum={row.momentum_score:.2f}, "
+                    f"capital-proxy={row.capital_score:.2f}, "
+                    f"main-net={row.main_net_yi:+.2f} yi; "
+                    f"dashboard={args.dashboard_output}"
+                )
         except Exception as exc:
             if args.watch_seconds <= 0:
                 raise
