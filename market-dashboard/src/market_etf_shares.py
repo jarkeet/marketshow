@@ -78,9 +78,9 @@ def fetch_szse_history(client, code, first, last):
             for stamp, fund_code, _, value in rows:
                 if fund_code is None:
                     continue
-                day = date.fromisoformat(stamp)
+                day = date.fromisoformat(str(stamp).strip())
                 shares = individual_shares(value, units=1)
-                if str(fund_code) != code or not first <= day <= end or not shares:
+                if str(fund_code).strip() != code or not first <= day <= end or not shares:
                     raise ValueError(f"深交所历史份额记录异常：{stamp} {fund_code}")
                 yield day.isoformat(), code, shares, "SZSE"
         finally:

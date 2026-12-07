@@ -1,7 +1,7 @@
 """个股近 3 年财报跟踪（支持港股与 A 股）：年报/中报/季报采集、单季拆分、同环比计算与业绩分析。"""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import math
 from pathlib import Path
@@ -339,10 +339,24 @@ def _fetch_hk_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any]], s
         cm = cf_by_date.get(d, {})
         revenue = _pick_first(im, ("营业额", "营运收入", "营业收入", "总营业收入"))
         gross_profit = _pick_first(im, ("毛利",))
-        if gross_profit is None and revenue is not None:
-            cost = _pick_first(im, ("销售成本", "营业成本"))
-            if cost is not None:
-                gross_profit = revenue - abs(cost)
+        cost_raw = _pick_first(im, ("销售成本", "营业成本", "直接经营成本"))
+        cost_of_revenue = abs(cost_raw) if cost_raw is not None else None
+        # 部分港股（如腾讯）东财将主营收入拆为「营业额」+「其他营业收入」，若两者之和与「销售成本+毛利」吻合则合并为总营收
+        other_rev = _pick_first(im, ("其他营业收入",))
+        if (
+            revenue is not None
+            and other_rev is not None
+            and other_rev > 0
+            and cost_of_revenue is not None
+            and gross_profit is not None
+            and abs((revenue + other_rev) - (cost_of_revenue + gross_profit)) <= 0.5
+            and abs(revenue - (cost_of_revenue + gross_profit)) > 0.5
+        ):
+            revenue = revenue + other_rev
+        if gross_profit is None and revenue is not None and cost_of_revenue is not None:
+            gross_profit = revenue - cost_of_revenue
+        if cost_of_revenue is None and revenue is not None and gross_profit is not None:
+            cost_of_revenue = revenue - gross_profit
 
         rd = _pick_first(im, ("研发费用", "研发开支", "研究及开发开支"))
         sales = _pick_first(im, ("销售及分销费用", "销售费用", "销售及市场推广开支", "分销及销售开支"))
@@ -371,7 +385,16 @@ def _fetch_hk_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any]], s
         interest_exp = abs(interest_exp) if interest_exp is not None else None
         da = _pick_first(cm, ("加:折旧及摊销", "折旧及摊销"))
         da = abs(da) if da is not None else None
-        net_profit = _pick_first(im, ("除税后溢利", "持续经营业务税后利润", "股东应占溢利", "净利润"))
+        net_profit = _pick_first(im, ("除税后溢利", "持续经营业务税后利润", "期内溢利", "本年溢利", "净利润", "股东应占溢利"))
+        parent_net_profit = _pick_first(
+            im,
+            ("股东应占溢利", "母公司拥有人应占溢利", "本公司权益持有人应占溢利", "归属于母公司股东净利润"),
+        )
+        minority_interest = _pick_first(im, ("少数股东损益", "非控股权益应占溢利", "其他股东利益"))
+        income_tax = _pick_first(im, ("税项", "所得税", "所得税费用", "所得税开支"))
+        if income_tax is not None and ebt is not None and net_profit is not None:
+            if abs((ebt - income_tax) - net_profit) > abs((ebt + income_tax) - net_profit):
+                income_tax = -income_tax
         adj_net_profit = _pick_first(im, ("经调整净利润", "非国际财务报告准则经调整净利润"))
 
         ocf = _pick_first(cm, ("经营业务现金净额", "经营活动产生的现金流量净额"))
@@ -386,6 +409,7 @@ def _fetch_hk_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any]], s
                 "report_date": d,
                 "date_type_code": meta_by_date.get(d, ""),
                 "revenue": revenue,
+                "cost_of_revenue": cost_of_revenue,
                 "gross_profit": gross_profit,
                 "rd_expense": rd,
                 "sales_expense": sales,
@@ -393,15 +417,71 @@ def _fetch_hk_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any]], s
                 "fair_value_change": fv,
                 "operating_profit": op_profit,
                 "ebt": ebt,
+                "income_tax": income_tax,
                 "interest_expense": interest_exp,
                 "da": da,
                 "adjusted_net_profit": adj_net_profit,
                 "net_profit": net_profit,
+                "parent_net_profit": parent_net_profit,
+                "minority_interest": minority_interest,
                 "operating_cash_flow": ocf,
                 "capex": capex,
             }
         )
     return periods, currency
+
+
+def _hk_fiscal_meta(report_date: str, dt_code: str) -> tuple[str, str, str] | None:
+    """识别非自然年财年（如阿里巴巴 4/1–次年3/31），返回 (fiscal_q, fiscal_cum_short, fy_end_desc)。
+    自然年财年（12-31 结账）返回 None。
+    """
+    code = str(dt_code or "").strip()
+    if code not in ("001", "002", "003", "004"):
+        return None
+    mmdd = report_date[5:10]
+    if (
+        (code == "001" and mmdd == "12-31")
+        or (code == "002" and mmdd == "06-30")
+        or (code == "003" and mmdd == "03-31")
+        or (code == "004" and mmdd == "09-30")
+    ):
+        return None
+    year = int(report_date[:4])
+    month = int(report_date[5:7])
+    rem_map = {"003": 9, "002": 6, "004": 3, "001": 0}
+    fq_map = {"003": 1, "002": 2, "004": 3, "001": 4}
+    cum_name_map = {"003": "一季报·3M", "002": "中报·6M", "004": "三季报·9M", "001": "年报·12M"}
+    rem = rem_map[code]
+    end_total = (month - 1) + rem
+    fy = year + end_total // 12
+    fy_end_m = (end_total % 12) + 1
+    fy_start_m = (fy_end_m % 12) + 1
+    fy2 = str(fy)[-2:]
+    fiscal_q = f"FY{fy2}Q{fq_map[code]}"
+    fiscal_cum = f"FY{fy2}{cum_name_map[code]}"
+    fy_desc = f"{fy_start_m}月–次年{fy_end_m}月末"
+    return fiscal_q, fiscal_cum, fy_desc
+
+
+def _us_fiscal_meta(report_date: str, rep_str: str, rep_type: str = "") -> tuple[str, str, str] | None:
+    """对比美股报表财年季度（如 Apple 2026/Q4 对应 2026-09-26）与自然年季度，非自然年时返回财年标注。"""
+    m_rep = re.match(r"^(\d{4})/Q([1-4])$", str(rep_str or "").strip())
+    if not m_rep:
+        return None
+    fy, fq = int(m_rep.group(1)), int(m_rep.group(2))
+    cy, cq, _, _ = _report_quarter_info(report_date)
+    if (fy, fq) == (cy, cq):
+        return None
+    month = int(report_date[5:7])
+    rem = (4 - fq) * 3
+    fy_end_m = ((month - 1 + rem) % 12) + 1
+    fy_start_m = (fy_end_m % 12) + 1
+    fy2 = str(fy)[-2:]
+    fiscal_q = f"FY{fy2}Q{fq}"
+    cum_map = {1: "一季报·3M", 2: "中报·6M", 3: "三季报·9M", 4: "年报·12M"}
+    fiscal_cum = f"FY{fy2}{cum_map[fq]}"
+    fy_desc = f"{fy_start_m}月–次年{fy_end_m}月末"
+    return fiscal_q, fiscal_cum, fy_desc
 
 
 def _fetch_us_periods(secucode: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
@@ -445,10 +525,12 @@ def _fetch_us_periods(secucode: str) -> tuple[list[dict[str, Any]], list[dict[st
     def _build_raw(im: dict[str, float], cm: dict[str, float]) -> dict[str, float | None]:
         revenue = _pick_first(im, ("营业收入", "主营收入", "营业额"))
         gross_profit = _pick_first(im, ("毛利",))
-        if gross_profit is None and revenue is not None:
-            cost = _pick_first(im, ("营业成本", "主营成本", "销售成本"))
-            if cost is not None:
-                gross_profit = revenue - abs(cost)
+        cost_raw = _pick_first(im, ("营业成本", "主营成本", "销售成本"))
+        cost_of_revenue = abs(cost_raw) if cost_raw is not None else None
+        if gross_profit is None and revenue is not None and cost_of_revenue is not None:
+            gross_profit = revenue - cost_of_revenue
+        if cost_of_revenue is None and revenue is not None and gross_profit is not None:
+            cost_of_revenue = revenue - gross_profit
         rd = _pick_first(im, ("研发费用", "研究及开发费用"))
         sales = _pick_first(im, ("营销费用", "销售费用", "销售及市场推广费用"))
         admin = _pick_first(im, ("管理费用", "一般及行政费用", "行政费用"))
@@ -471,11 +553,18 @@ def _fetch_us_periods(secucode: str) -> tuple[list[dict[str, Any]], list[dict[st
         da = _pick_first(cm, ("折旧及摊销", "加:折旧及摊销"))
         da = abs(da) if da is not None else None
         net_profit = _pick_first(im, ("净利润", "持续经营净利润", "归属于母公司股东净利润", "归属于普通股股东净利润"))
+        parent_net_profit = _pick_first(im, ("归属于母公司股东净利润", "归属于普通股股东净利润", "净利润"))
+        minority_interest = _pick_first(im, ("少数股东损益",))
+        income_tax = _pick_first(im, ("所得税", "所得税费用", "税项"))
+        if income_tax is not None and ebt is not None and net_profit is not None:
+            if abs((ebt - income_tax) - net_profit) > abs((ebt + income_tax) - net_profit):
+                income_tax = -income_tax
         ocf = _pick_first(cm, ("经营活动产生的现金流量净额", "经营业务现金净额"))
         capex_raw = _pick_first(cm, ("购买固定资产", "购建固定资产", "购买物业、厂房及设备", "资本开支"))
         capex = abs(capex_raw) if capex_raw is not None else None
         return {
             "revenue": revenue,
+            "cost_of_revenue": cost_of_revenue,
             "gross_profit": gross_profit,
             "rd_expense": rd,
             "sales_expense": sales,
@@ -483,10 +572,13 @@ def _fetch_us_periods(secucode: str) -> tuple[list[dict[str, Any]], list[dict[st
             "fair_value_change": fv,
             "operating_profit": op_profit,
             "ebt": ebt,
+            "income_tax": income_tax,
             "interest_expense": interest_exp,
             "da": da,
             "adjusted_net_profit": None,
             "net_profit": net_profit,
+            "parent_net_profit": parent_net_profit,
+            "minority_interest": minority_interest,
             "operating_cash_flow": ocf,
             "capex": capex,
         }
@@ -499,11 +591,13 @@ def _fetch_us_periods(secucode: str) -> tuple[list[dict[str, Any]], list[dict[st
         if raw.get("revenue") is None:
             continue
         rep = grp.get("report") or ""
-        m_rep = re.match(r"^(\d{4})/Q([1-4])$", rep)
-        if m_rep:
-            y, q = int(m_rep.group(1)), int(m_rep.group(2))
-        else:
-            y, q, _, _ = _report_quarter_info(d)
+        rep_type = grp.get("report_type") or "累计季报"
+        # 统一以自然年季度（report_date）为基准，若为非自然年财年（如 Apple/Alibaba/NVDA）额外附注财年标签
+        y, q, _, q_lbl = _report_quarter_info(d)
+        fmeta = _us_fiscal_meta(d, rep, rep_type)
+        fiscal_q = fmeta[0] if fmeta else ""
+        fiscal_cum = fmeta[1] if fmeta else ""
+        fy_desc = fmeta[2] if fmeta else ""
         if is_sq:
             pid = f"{y}Q{q}"
             if pid in seen_q:
@@ -515,22 +609,28 @@ def _fetch_us_periods(secucode: str) -> tuple[list[dict[str, Any]], list[dict[st
                     "year": y,
                     "quarter": q,
                     "report_date": d,
-                    "label": pid,
+                    "label": f"{pid}（{fiscal_q}）" if fiscal_q else pid,
+                    "cal_label": pid,
+                    "fiscal_label": fiscal_q,
+                    "fy_desc": fy_desc,
                     "cum_label": f"{d}（单季报）",
                     "split_ok": True,
                     "metrics": _derive_metrics(raw),
                 }
             )
         else:
-            rep_type = grp.get("report_type") or "累计季报"
+            cum_lbl = f"{y}Q{q}止（{fiscal_cum}）" if fiscal_cum else f"{d}（{rep_type}）"
             cumulatives.append(
                 {
                     "id": d,
                     "year": y,
                     "quarter": q,
                     "report_date": d,
-                    "label": f"{d}（{rep_type}）",
+                    "label": cum_lbl,
+                    "cal_label": f"{y}Q{q}",
                     "short_label": f"{y}Q{q}",
+                    "fiscal_label": fiscal_cum,
+                    "fy_desc": fy_desc,
                     "split_ok": True,
                     "metrics": _derive_metrics(raw),
                 }
@@ -546,7 +646,7 @@ def _fetch_a_share_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any
     inc_cols = (
         "REPORT_DATE,TOTAL_OPERATE_INCOME,OPERATE_INCOME,OPERATE_COST,"
         "RESEARCH_EXPENSE,SALE_EXPENSE,MANAGE_EXPENSE,FAIRVALUE_CHANGE_INCOME,INVEST_INCOME,"
-        "OPERATE_PROFIT,TOTAL_PROFIT,FE_INTEREST_EXPENSE,NETPROFIT,PARENT_NETPROFIT,DEDUCT_PARENT_NETPROFIT"
+        "OPERATE_PROFIT,TOTAL_PROFIT,INCOME_TAX,FE_INTEREST_EXPENSE,NETPROFIT,PARENT_NETPROFIT,MINORITY_INTEREST,DEDUCT_PARENT_NETPROFIT"
     )
     cf_cols = "REPORT_DATE,NETCASH_OPERATE,CONSTRUCT_LONG_ASSET"
     inc_rows = _em_get("RPT_F10_FINANCE_GINCOME", f'(SECUCODE="{secucode}")', columns=inc_cols, page_size=40)
@@ -575,9 +675,12 @@ def _fetch_a_share_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any
         fv = sum(fv_parts) if fv_parts else None
         op_profit = _to_yi(r.get("OPERATE_PROFIT"))
         ebt = _to_yi(r.get("TOTAL_PROFIT"))
+        income_tax = _to_yi(r.get("INCOME_TAX"))
         int_raw = _to_yi(r.get("FE_INTEREST_EXPENSE"))
         interest_exp = abs(int_raw) if int_raw is not None else None
         net_profit = _to_yi(r.get("NETPROFIT"))
+        parent_net_profit = _to_yi(r.get("PARENT_NETPROFIT"))
+        minority_interest = _to_yi(r.get("MINORITY_INTEREST"))
         adj_np = _to_yi(r.get("DEDUCT_PARENT_NETPROFIT"))
         ocf = _to_yi(cf.get("NETCASH_OPERATE"))
         capex_raw = _to_yi(cf.get("CONSTRUCT_LONG_ASSET"))
@@ -588,6 +691,7 @@ def _fetch_a_share_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any
                 "report_date": d,
                 "date_type_code": "",
                 "revenue": revenue,
+                "cost_of_revenue": cost,
                 "gross_profit": gross_profit,
                 "rd_expense": rd,
                 "sales_expense": sales,
@@ -595,10 +699,13 @@ def _fetch_a_share_cumulative_periods(secucode: str) -> tuple[list[dict[str, Any
                 "fair_value_change": fv,
                 "operating_profit": op_profit,
                 "ebt": ebt,
+                "income_tax": income_tax,
                 "interest_expense": interest_exp,
                 "da": None,
                 "adjusted_net_profit": adj_np,
                 "net_profit": net_profit,
+                "parent_net_profit": parent_net_profit,
+                "minority_interest": minority_interest,
                 "operating_cash_flow": ocf,
                 "capex": capex,
             }
@@ -618,10 +725,17 @@ def _report_quarter_info(report_date: str) -> tuple[int, int, str, str]:
         return year, 3, f"{year}9M（三季报）", f"{year}Q3"
     if mmdd == "12-31":
         return year, 4, f"{year}FY（年报）", f"{year}Q4"
-    # 兼容非自然年财年（如 03-31 财年结束等）
-    month = int(report_date[5:7])
-    q = (month - 1) // 3 + 1
-    return year, q, f"{report_date}（财报）", f"{year}Q{q}"
+    # 非标准季末日期（如英伟达 10-25 / 01-25、苹果 09-26 等 52/53 周财年）：
+    # 按投研通行的单季中点归属法（report_date − 45 天，即覆盖 ≥2 个自然月的季度）对齐自然年季度
+    try:
+        mid = datetime.strptime(report_date[:10], "%Y-%m-%d") - timedelta(days=45)
+        cy = mid.year
+        cq = (mid.month - 1) // 3 + 1
+        return cy, cq, f"{report_date}（财报）", f"{cy}Q{cq}"
+    except ValueError:
+        month = int(report_date[5:7])
+        q = (month - 1) // 3 + 1
+        return year, q, f"{report_date}（财报）", f"{year}Q{q}"
 
 
 def _derive_metrics(raw: dict[str, Any]) -> dict[str, float | None]:
@@ -663,8 +777,25 @@ def _derive_metrics(raw: dict[str, Any]) -> dict[str, float | None]:
     da = raw.get("da")
     ebitda = (ebit + abs(da)) if (ebit is not None and da is not None) else None
 
+    cost = raw.get("cost_of_revenue")
+    if cost is None and rev is not None and gp is not None:
+        cost = rev - gp
+    np_v = raw.get("net_profit")
+    tax = raw.get("income_tax")
+    if tax is None and ebt is not None and np_v is not None:
+        tax = ebt - np_v
+    parent_np = raw.get("parent_net_profit")
+    minority = raw.get("minority_interest")
+    if minority is None and np_v is not None and parent_np is not None:
+        minority = np_v - parent_np
+    elif parent_np is None and np_v is not None and minority is not None:
+        parent_np = np_v - minority
+    elif parent_np is None and np_v is not None:
+        parent_np = np_v
+
     return {
         "revenue": _round2(rev),
+        "cost_of_revenue": _round2(cost),
         "gross_profit": _round2(gp),
         "gross_margin": _round2(gross_margin),
         "opex": _round2(opex),
@@ -673,6 +804,8 @@ def _derive_metrics(raw: dict[str, Any]) -> dict[str, float | None]:
         "admin_expense": _round2(admin),
         "fair_value_change": _round2(raw.get("fair_value_change")),
         "operating_profit": _round2(op_profit),
+        "ebt": _round2(ebt),
+        "income_tax": _round2(tax),
         "ebit": _round2(ebit),
         "ebit_margin": _round2(ebit_margin),
         "adjusted_ebit": _round2(raw.get("adjusted_ebit")),
@@ -680,7 +813,9 @@ def _derive_metrics(raw: dict[str, Any]) -> dict[str, float | None]:
         "core_profit": _round2(core_profit),
         "core_profit_margin": _round2(core_profit_margin),
         "adjusted_net_profit": _round2(raw.get("adjusted_net_profit")),
-        "net_profit": _round2(raw.get("net_profit")),
+        "net_profit": _round2(np_v),
+        "parent_net_profit": _round2(parent_np),
+        "minority_interest": _round2(minority),
         "operating_cash_flow": _round2(ocf),
         "capex": _round2(capex),
         "free_cash_flow": _round2(fcf),
@@ -696,6 +831,7 @@ def _build_single_quarters(cum_periods: list[dict[str, Any]]) -> list[dict[str, 
 
     flow_fields = (
         "revenue",
+        "cost_of_revenue",
         "gross_profit",
         "rd_expense",
         "sales_expense",
@@ -703,10 +839,13 @@ def _build_single_quarters(cum_periods: list[dict[str, Any]]) -> list[dict[str, 
         "fair_value_change",
         "operating_profit",
         "ebt",
+        "income_tax",
         "interest_expense",
         "da",
         "adjusted_net_profit",
         "net_profit",
+        "parent_net_profit",
+        "minority_interest",
         "operating_cash_flow",
         "capex",
     )
@@ -736,13 +875,19 @@ def _build_single_quarters(cum_periods: list[dict[str, Any]]) -> list[dict[str, 
                     single_raw[k] = (cv - pv) if (cv is not None and pv is not None) else None
                 split_ok = True
 
+        fmeta = _hk_fiscal_meta(cur["report_date"], dt_code)
+        fiscal_q = fmeta[0] if fmeta else ""
+        fy_desc = fmeta[2] if fmeta else ""
         quarters.append(
             {
                 "id": f"{y}Q{q}",
                 "year": y,
                 "quarter": q,
                 "report_date": cur["report_date"],
-                "label": q_label,
+                "label": f"{q_label}（{fiscal_q}）" if fiscal_q else q_label,
+                "cal_label": q_label,
+                "fiscal_label": fiscal_q,
+                "fy_desc": fy_desc,
                 "cum_label": cum_label,
                 "split_ok": split_ok,
                 "metrics": _derive_metrics(single_raw),
@@ -752,18 +897,15 @@ def _build_single_quarters(cum_periods: list[dict[str, Any]]) -> list[dict[str, 
 
 
 def _build_cumulative_list(cum_periods: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    dt_name_map = {"001": "年报", "002": "中报", "003": "一季报", "004": "三季报"}
     out = []
     for p in sorted(cum_periods, key=lambda x: x["report_date"]):
         y, q, cum_label, q_label = _report_quarter_info(p["report_date"])
         dt_code = str(p.get("date_type_code") or "").strip()
-        if dt_code in dt_name_map and not (
-            (dt_code == "001" and p["report_date"].endswith("-12-31"))
-            or (dt_code == "002" and p["report_date"].endswith("-06-30"))
-            or (dt_code == "003" and p["report_date"].endswith("-03-31"))
-            or (dt_code == "004" and p["report_date"].endswith("-09-30"))
-        ):
-            cum_label = f"{p['report_date']}（{dt_name_map[dt_code]}）"
+        fmeta = _hk_fiscal_meta(p["report_date"], dt_code)
+        fiscal_cum = fmeta[1] if fmeta else ""
+        fy_desc = fmeta[2] if fmeta else ""
+        if fiscal_cum:
+            cum_label = f"{q_label}止（{fiscal_cum}）"
         out.append(
             {
                 "id": p["report_date"],
@@ -771,7 +913,10 @@ def _build_cumulative_list(cum_periods: list[dict[str, Any]]) -> list[dict[str, 
                 "quarter": q,
                 "report_date": p["report_date"],
                 "label": cum_label,
+                "cal_label": q_label,
                 "short_label": q_label,
+                "fiscal_label": fiscal_cum,
+                "fy_desc": fy_desc,
                 "split_ok": True,
                 "metrics": _derive_metrics(p),
             }
@@ -969,6 +1114,7 @@ def _build_wrapup_sections(
             {
                 "id": p["id"],
                 "label": short_lbl,
+                "fiscal_label": p.get("fiscal_label") or "",
                 "full_label": p["label"],
                 "report_date": p["report_date"],
                 "is_current": p["id"] == selected["id"],
@@ -1192,6 +1338,303 @@ def _build_wrapup_sections(
     return {"columns": columns, "sections": sections}
 
 
+def _lookup_seg_for_date(
+    report_date: str,
+    rev: float,
+    *seg_maps: dict[str, list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """按精确日期或 ±10 天容错查找与当期营收量级匹配（0.75x ~ 1.25x）的分业务收入。"""
+    def _is_valid(rows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+        if not rows:
+            return []
+        pos = [
+            {"name": str(s.get("item") or "").strip(), "revenue": float(s["revenue"])}
+            for s in rows
+            if s.get("item") and s.get("revenue") is not None and float(s["revenue"]) > 0
+        ]
+        if len(pos) < 2:
+            return []
+        seg_sum = sum(s["revenue"] for s in pos)
+        return pos if (0.75 * rev <= seg_sum <= 1.25 * rev) else []
+
+    for smap in seg_maps:
+        if not smap:
+            continue
+        exact = _is_valid(smap.get(report_date))
+        if exact:
+            return exact
+        try:
+            target_dt = datetime.strptime(report_date, "%Y-%m-%d")
+        except ValueError:
+            continue
+        best_diff = 11
+        best_pos: list[dict[str, Any]] = []
+        for k, rows in smap.items():
+            try:
+                diff = abs((datetime.strptime(k, "%Y-%m-%d") - target_dt).days)
+            except ValueError:
+                continue
+            if diff < best_diff:
+                cand = _is_valid(rows)
+                if cand:
+                    best_diff = diff
+                    best_pos = cand
+        if best_pos:
+            return best_pos
+    return []
+
+
+def _synthesize_cumulative_segments(
+    quarters: list[dict[str, Any]],
+    cum_list: list[dict[str, Any]],
+    q_seg_by_date: dict[str, list[dict[str, Any]]],
+    annual_seg_by_date: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    """根据已有的单季分业务收入（Q1/Q2/Q3/Q4），自动按同财年累加合成累计报告期（3M/6M/9M/12M）分业务构成。"""
+    out: dict[str, list[dict[str, Any]]] = dict(annual_seg_by_date or {})
+    if not q_seg_by_date or not quarters or not cum_list:
+        return out
+
+    q_sorted = sorted(quarters, key=lambda x: x["report_date"])
+    q_idx_by_date = {p["report_date"]: i for i, p in enumerate(q_sorted)}
+
+    def _span_quarters(cum_p: dict[str, Any]) -> int:
+        lbl = str(cum_p.get("label") or "")
+        flbl = str(cum_p.get("fiscal_label") or "")
+        probe = flbl or lbl
+        if "一季报" in probe or "3M" in probe:
+            return 1
+        if "中报" in probe or "6M" in probe or "半年" in probe:
+            return 2
+        if "三季报" in probe or "9M" in probe:
+            return 3
+        if "年报" in probe or "12M" in probe or "FY" in probe:
+            return 4
+        return int(cum_p.get("quarter") or 1)
+
+    for cp in cum_list:
+        d = cp["report_date"]
+        c_rev = cp["metrics"].get("revenue")
+        if not c_rev or c_rev <= 0:
+            continue
+        # 若年报已有精确 10-K 分业务且量级匹配，直接沿用
+        if d in out and _lookup_seg_for_date(d, c_rev, {d: out[d]}):
+            continue
+        end_idx = q_idx_by_date.get(d)
+        if end_idx is None:
+            continue
+        k_base = _span_quarters(cp)
+        k_cands = [k_base] if "累计季报" not in str(cp.get("label") or "") else [2, 3, k_base]
+        matched_items: list[dict[str, Any]] | None = None
+        for k in k_cands:
+            if end_idx - k + 1 < 0:
+                continue
+            window = q_sorted[end_idx - k + 1 : end_idx + 1]
+            try:
+                dt_start = datetime.strptime(window[0]["report_date"], "%Y-%m-%d")
+                dt_end = datetime.strptime(window[-1]["report_date"], "%Y-%m-%d")
+                if (dt_end - dt_start).days > 330:
+                    continue
+            except ValueError:
+                continue
+
+            agg_rev: dict[str, float] = {}
+            agg_gp: dict[str, float] = {}
+            gp_count: dict[str, int] = {}
+            all_ok = True
+            for qp in window:
+                q_rev = qp["metrics"].get("revenue")
+                if not q_rev or q_rev <= 0:
+                    all_ok = False
+                    break
+                q_segs = _lookup_seg_for_date(qp["report_date"], q_rev, q_seg_by_date)
+                if not q_segs:
+                    all_ok = False
+                    break
+                raw_list = q_seg_by_date.get(qp["report_date"]) or []
+                gp_map = {str(x.get("item") or "").strip(): x.get("gross_profit") for x in raw_list}
+                for s in q_segs:
+                    nm = s["name"]
+                    agg_rev[nm] = agg_rev.get(nm, 0.0) + float(s["revenue"])
+                    gpv = gp_map.get(nm)
+                    if gpv is not None:
+                        agg_gp[nm] = agg_gp.get(nm, 0.0) + float(gpv)
+                        gp_count[nm] = gp_count.get(nm, 0) + 1
+            if not all_ok or len(agg_rev) < 2:
+                continue
+            tot_seg = sum(agg_rev.values())
+            if not (0.75 * c_rev <= tot_seg <= 1.25 * c_rev):
+                continue
+            items_out: list[dict[str, Any]] = []
+            for nm, rv in sorted(agg_rev.items(), key=lambda kv: kv[1], reverse=True):
+                gpv = agg_gp.get(nm) if gp_count.get(nm) == len(window) else None
+                items_out.append(
+                    {
+                        "item": nm,
+                        "revenue": _round2(rv),
+                        "pct_of_revenue": _round2(rv / c_rev * 100.0),
+                        "gross_profit": _round2(gpv) if gpv is not None else None,
+                        "gross_margin": _round2(gpv / rv * 100.0) if (gpv is not None and rv > 0) else None,
+                    }
+                )
+            matched_items = items_out
+            break
+        if matched_items:
+            out[d] = matched_items
+    return out
+
+
+def _build_sankey_series(
+    recent_periods: list[dict[str, Any]],
+    seg_by_date: dict[str, list[dict[str, Any]]],
+    mode: str,
+    currency: str,
+    annual_seg_by_date: dict[str, list[dict[str, Any]]] | None = None,
+    all_series: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """构建近 3 年各报告期收支拆解（利润流转桑基图）序列（含各节点与分业务同比变化），按时间从早到晚排列。"""
+    source_series = all_series if all_series else recent_periods
+    by_yq = {(p["year"], p["quarter"]): p for p in source_series}
+
+    def _yoy_pct(cur: float | None, base: float | None) -> float | None:
+        if cur is None or base is None or abs(base) < 1e-6:
+            return None
+        return round((cur - base) / abs(base) * 100.0, 2)
+
+    def _get_segs_for_period(period_obj: dict[str, Any]) -> list[dict[str, Any]]:
+        p_rev = period_obj["metrics"].get("revenue")
+        if p_rev is None or p_rev <= 0:
+            return []
+        if mode == "cumulative":
+            pos = _lookup_seg_for_date(period_obj["report_date"], p_rev, annual_seg_by_date or {}, seg_by_date)
+        else:
+            pos = _lookup_seg_for_date(period_obj["report_date"], p_rev, seg_by_date, annual_seg_by_date or {})
+        if len(pos) < 2:
+            return []
+        pos = [dict(x) for x in pos]
+        pos.sort(key=lambda x: x["revenue"], reverse=True)
+        if len(pos) > 6:
+            head = pos[:5]
+            rest_sum = sum(x["revenue"] for x in pos[5:])
+            head.append({"name": "其他", "revenue": rest_sum})
+            pos = head
+        diff = p_rev - sum(x["revenue"] for x in pos)
+        if diff > max(0.005 * p_rev, 0.05):
+            existing_other = next((x for x in pos if x["name"] in ("其他", "其他业务", "Others")), None)
+            if existing_other is not None:
+                existing_other["revenue"] += diff
+            else:
+                pos.append({"name": "其他", "revenue": diff})
+        return pos
+
+    yoy_keys = (
+        "revenue",
+        "cost_of_revenue",
+        "gross_profit",
+        "opex",
+        "rd_expense",
+        "sales_expense",
+        "admin_expense",
+        "operating_profit",
+        "ebt",
+        "income_tax",
+        "net_profit",
+        "parent_net_profit",
+        "minority_interest",
+    )
+
+    out: list[dict[str, Any]] = []
+    for p in recent_periods:
+        m = p["metrics"]
+        rev = m.get("revenue")
+        if rev is None or rev <= 0:
+            continue
+
+        yoy_p = by_yq.get((p["year"] - 1, p["quarter"]))
+        yoy_m = yoy_p["metrics"] if yoy_p else {}
+
+        # 计算各节点同比变化（%）及去年同期基准，支撑「同比」开关
+        yoy_map: dict[str, float | None] = {k: _yoy_pct(m.get(k), yoy_m.get(k)) for k in yoy_keys}
+        # 派生节点同比：其他经营净项 / 期间费用及其他（gp - op）/ 非经营净项（ebt - op）
+        gp_c, op_c, ebt_c = m.get("gross_profit"), m.get("operating_profit"), m.get("ebt")
+        gp_y, op_y, ebt_y = yoy_m.get("gross_profit"), yoy_m.get("operating_profit"), yoy_m.get("ebt")
+        opex_c, opex_y = m.get("opex"), yoy_m.get("opex")
+        yoy_map["op_out_total"] = _yoy_pct(
+            (gp_c - op_c) if (gp_c is not None and op_c is not None) else None,
+            (gp_y - op_y) if (gp_y is not None and op_y is not None) else None,
+        )
+        yoy_map["other_op_net"] = _yoy_pct(
+            (op_c - (gp_c - opex_c)) if (op_c is not None and gp_c is not None and opex_c is not None) else None,
+            (op_y - (gp_y - opex_y)) if (op_y is not None and gp_y is not None and opex_y is not None) else None,
+        )
+        yoy_map["non_op_net"] = _yoy_pct(
+            (ebt_c - op_c) if (ebt_c is not None and op_c is not None) else None,
+            (ebt_y - op_y) if (ebt_y is not None and op_y is not None) else None,
+        )
+
+        # 匹配分业务收入及去年同期分业务同比
+        pos_segs = _get_segs_for_period(p)
+        yoy_seg_map: dict[str, float] = {}
+        if yoy_p is not None and pos_segs:
+            for ys in _get_segs_for_period(yoy_p):
+                yoy_seg_map[ys["name"]] = ys["revenue"]
+
+        segments: list[dict[str, Any]] = []
+        for s in pos_segs:
+            segments.append(
+                {
+                    "name": s["name"],
+                    "revenue": _round2(s["revenue"]),
+                    "pct": _round2(s["revenue"] / rev * 100.0),
+                    "yoy": _yoy_pct(s["revenue"], yoy_seg_map.get(s["name"])),
+                }
+            )
+
+        # 时间轴刻度统一使用简洁自然年季度（如 2026Q3），顶部标题保留完整报告期与财年标注
+        cal_lbl = p.get("cal_label") or f"{p['year']}Q{p['quarter']}"
+        fiscal_lbl = p.get("fiscal_label") or ""
+        tick_label = cal_lbl
+        if mode == "quarterly":
+            header_label = f"自然年 {cal_lbl} · {fiscal_lbl}" if fiscal_lbl else cal_lbl
+        else:
+            lbl = str(p["label"])
+            m_cum = re.search(r"（([^）]+)）", lbl)
+            if fiscal_lbl:
+                header_label = f"自然年 {cal_lbl}止 · {fiscal_lbl}"
+            else:
+                header_label = f"{p['year']} {m_cum.group(1)}" if m_cum else lbl
+
+        out.append(
+            {
+                "id": p["id"],
+                "label": p["label"],
+                "tick_label": tick_label,
+                "header_label": header_label,
+                "fiscal_label": fiscal_lbl,
+                "report_date": p["report_date"],
+                "currency": currency,
+                "segments": segments,
+                "yoy": yoy_map,
+                "yoy_label": (yoy_p.get("cal_label") or yoy_p["label"]) if yoy_p else None,
+                "revenue": m.get("revenue"),
+                "cost_of_revenue": m.get("cost_of_revenue"),
+                "gross_profit": m.get("gross_profit"),
+                "opex": m.get("opex"),
+                "rd_expense": m.get("rd_expense"),
+                "sales_expense": m.get("sales_expense"),
+                "admin_expense": m.get("admin_expense"),
+                "fair_value_change": m.get("fair_value_change"),
+                "operating_profit": m.get("operating_profit"),
+                "ebt": m.get("ebt"),
+                "income_tax": m.get("income_tax"),
+                "net_profit": m.get("net_profit"),
+                "parent_net_profit": m.get("parent_net_profit"),
+                "minority_interest": m.get("minority_interest"),
+            }
+        )
+    return out
+
+
 def build_financial_tracker_payload(
     query: str,
     mode: str = "quarterly",
@@ -1212,9 +1655,10 @@ def build_financial_tracker_payload(
             try:
                 sec_supp = fetch_sec_supplemental_metrics(secucode, years=3, force=True) if hkex_sync else load_sec_cached_metrics(secucode)
             except Exception:
-                sec_supp = {"by_filing": [], "announcements": [], "seg_by_date": {}, "reg_by_date": {}}
+                sec_supp = {"by_filing": [], "announcements": [], "seg_by_date": {}, "reg_by_date": {}, "annual_seg_by_date": {}}
             seg_by_date = dict(sec_supp.get("seg_by_date") or {})
             reg_by_date = dict(sec_supp.get("reg_by_date") or {})
+            annual_seg_by_date = dict(sec_supp.get("annual_seg_by_date") or {})
             hkex_supp = {"quarterly": {}, "cumulative": {}, "announcements": sec_supp.get("announcements") or []}
             # 将 SEC 8-K/6-K 解析出的 Non-GAAP 经调整经营利润与经调整净利润按报告期末日期对齐写入美股单季
             for rec in sec_supp.get("by_filing") or []:
@@ -1249,7 +1693,7 @@ def build_financial_tracker_payload(
                         matched_p["metrics"]["adjusted_net_profit"] = _round2(rec["adjusted_net_profit"])
         elif market == "HK":
             cum_periods, currency = _fetch_hk_cumulative_periods(secucode)
-            seg_by_date, reg_by_date = {}, {}
+            seg_by_date, reg_by_date, annual_seg_by_date = {}, {}, {}
             try:
                 if hkex_sync:
                     hkex_supp = fetch_hkex_supplemental_metrics(secucode, years=4, force=True)
@@ -1316,6 +1760,7 @@ def build_financial_tracker_payload(
         else:
             cum_periods, currency = _fetch_a_share_cumulative_periods(secucode)
             seg_by_date, reg_by_date = _fetch_a_share_segments(secucode)
+            annual_seg_by_date = {}
             hkex_supp = {"quarterly": {}, "cumulative": {}, "announcements": []}
             quarters = _build_single_quarters(cum_periods)
             cum_list = _build_cumulative_list(cum_periods)
@@ -1364,13 +1809,18 @@ def build_financial_tracker_payload(
         q_by_id = {p["id"]: p["metrics"] for p in quarters}
         q4_flow_fields = (
             "revenue",
+            "cost_of_revenue",
             "gross_profit",
             "rd_expense",
             "sales_expense",
             "admin_expense",
             "fair_value_change",
             "operating_profit",
+            "ebt",
+            "income_tax",
             "net_profit",
+            "parent_net_profit",
+            "minority_interest",
         )
         for rep_date, fy_m in cum_by_id.items():
             if not rep_date.endswith("-12-31"):
@@ -1436,6 +1886,14 @@ def build_financial_tracker_payload(
             if p["metrics"].get("free_cash_flow") is None and ocf is not None and cap is not None:
                 p["metrics"]["free_cash_flow"] = _round2(ocf - cap)
 
+        if market in ("HK", "US") and seg_by_date:
+            annual_seg_by_date = _synthesize_cumulative_segments(
+                quarters,
+                cum_list,
+                seg_by_date,
+                annual_seg_by_date,
+            )
+
         base_data = {
             "secucode": secucode,
             "name": name,
@@ -1445,6 +1903,7 @@ def build_financial_tracker_payload(
             "cumulatives": cum_list,
             "seg_by_date": seg_by_date,
             "reg_by_date": reg_by_date,
+            "annual_seg_by_date": annual_seg_by_date,
             "announcements": hkex_supp.get("announcements") or [],
             "adj_ebit_kind": adj_ebit_kind,
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -1590,6 +2049,27 @@ def build_financial_tracker_payload(
         adj_ebit_kind=ebit_kind,
     )
 
+    sankey_series = _build_sankey_series(
+        recent_3y,
+        base_data.get("seg_by_date", {}),
+        use_mode,
+        base_data["currency"],
+        annual_seg_by_date=base_data.get("annual_seg_by_date", {}),
+        all_series=valid_series,
+    )
+
+    # 若为非自然年财年（如阿里巴巴 4月–次年3月末、苹果 10月–次年9月末），生成清晰的财年/自然年对照说明
+    fiscal_sample = next((p for p in reversed(recent_3y) if p.get("fiscal_label")), None)
+    fiscal_year_note = ""
+    if fiscal_sample:
+        fy_desc = fiscal_sample.get("fy_desc") or "非12月31日结账"
+        cal_s = fiscal_sample.get("cal_label") or f"{fiscal_sample['year']}Q{fiscal_sample['quarter']}"
+        fy_s = fiscal_sample.get("fiscal_label") or ""
+        fiscal_year_note = (
+            f"财年口径说明：该公司采用非自然年财年（{fy_desc}），本页图表与表格已统一以自然年季度为基准对齐，"
+            f"并同步标注对应财年（如 {fiscal_sample['report_date']} 对应自然年 {cal_s} / 财年 {fy_s}）。"
+        )
+
     ann_list = base_data.get("announcements") or []
     adj_filled = sum(1 for p in recent_3y if p["metrics"].get("adjusted_net_profit") is not None)
     capex_filled = sum(1 for p in recent_3y if p["metrics"].get("capex") is not None)
@@ -1600,6 +2080,7 @@ def build_financial_tracker_payload(
         "currency": base_data["currency"],
         "updated_at": base_data["updated_at"],
         "mode": use_mode,
+        "fiscal_year_note": fiscal_year_note,
         "selected_period": {
             "id": selected["id"],
             "label": selected["label"],
@@ -1612,6 +2093,7 @@ def build_financial_tracker_payload(
             for p in reversed(recent_3y)
         ],
         "wrapup": wrapup,
+        "sankey_series": sankey_series,
         "announcements": ann_list,
         "hkex_meta": {
             "synced": bool(ann_list),

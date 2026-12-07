@@ -19,6 +19,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from market_index_holdings import load_index_holdings
 from market_index_market import index_market_data
 from market_index_valuation import INDICES, index_valuation_data
 from market_etf_history import HistoryBackfill
@@ -1108,6 +1109,16 @@ class WatchlistHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/index-market":
             self._send_json(index_market_data())
+            return
+        holdings_api = re.fullmatch(r"/api/index-holdings/([a-z0-9]+)/?", path)
+        if holdings_api and holdings_api[1] in INDICES:
+            try:
+                payload = load_index_holdings(holdings_api[1])
+            except (OSError, ValueError) as error:
+                self.log_message("Index holdings: %s", error)
+                self._send_json({"error": "持仓股数据暂时不可用"}, 503)
+                return
+            self._send_json(payload)
             return
         if path == "/api/watchlist/search":
             params = parse_qs(parsed.query)

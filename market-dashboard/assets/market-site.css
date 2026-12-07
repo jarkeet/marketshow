@@ -234,20 +234,89 @@
 .iv-card .iv-rank-text { font-size:13px; font-weight:600; }
 .iv-chart { padding:18px 20px; }
 .iv-chart-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px; }
-.iv-chart-head .iv-mode { display:flex; flex-wrap:wrap; gap:6px; }
-.iv-chart-legend { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin:8px 0 6px; font-size:13px; }
-.iv-chart-legend label { display:flex; align-items:center; gap:5px; color:var(--iv-muted); cursor:pointer; }
-.iv-chart-legend input { accent-color:var(--iv-series); }
-.iv-plot { position:relative; }
-.iv-plot canvas { display:block; width:100%; height:340px; cursor:crosshair; border-radius:6px; }
-.iv-tooltip {
-  position:absolute; z-index:2; pointer-events:none; min-width:136px; max-width:calc(100% - 12px);
-  padding:8px 12px; border-radius:6px; background:rgba(38,38,38,.94); color:#fff;
-  font-size:12px; font-variant-numeric:tabular-nums; box-shadow:0 6px 20px rgba(0,0,0,.15);
+.iv-chart-head .iv-mode { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.iv-years-select {
+  appearance:none; -webkit-appearance:none; min-height:32px; padding:4px 28px 4px 12px;
+  border:1px solid #d9d9d9; border-radius:6px; background:#fff; color:var(--iv-ink);
+  font:inherit; font-size:13px; font-weight:600; cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%2364748b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 9px center; background-size:12px 12px;
 }
-.iv-tooltip div { display:flex; justify-content:space-between; gap:12px; }
-.iv-tooltip time { display:block; color:#d9d9d9; margin-bottom:3px; }
+.iv-years-select:hover { border-color:var(--iv-brand); }
+.iv-years-select:focus-visible { outline:2px solid var(--iv-brand); outline-offset:2px; border-color:var(--iv-brand); }
+.iv-chart-legend { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; justify-content:space-between; margin:8px 0 8px; font-size:13px; }
+.iv-chart-legend-left { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; }
+.iv-chart-legend label { display:flex; align-items:center; gap:6px; color:var(--iv-muted); cursor:pointer; }
+.iv-chart-legend input { accent-color:var(--iv-series); }
+.iv-swatch-grad { display:inline-block; width:22px; height:3.5px; border-radius:999px; background:linear-gradient(90deg, #ef4444 0%, #f97316 50%, #22c55e 100%); }
+.iv-zone-legend { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; font-size:12px; color:var(--iv-muted); }
+.iv-zone-pill { display:inline-flex; align-items:center; gap:4px; }
+.iv-zone-pill i { display:inline-block; width:9px; height:9px; border-radius:2px; }
+.iv-chart-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:4px 0 12px; padding:12px 14px; border-radius:8px; background:#f8f9fb; border:1px solid #eef0f4; }
+.iv-chart-stat { text-align:center; position:relative; }
+.iv-chart-stat + .iv-chart-stat::before { content:""; position:absolute; left:0; top:18%; bottom:18%; width:1px; background:#e5e7eb; }
+.iv-chart-stat strong { display:block; font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; color:var(--iv-strong); line-height:1.25; }
+.iv-chart-stat small { display:block; margin-top:3px; font-size:12px; color:var(--iv-muted); }
+.iv-plot { position:relative; }
+.iv-plot canvas { display:block; width:100%; height:350px; cursor:crosshair; border-radius:6px; }
+.iv-tooltip {
+  position:absolute; z-index:2; pointer-events:none; min-width:168px; max-width:calc(100% - 12px);
+  padding:9px 13px; border-radius:8px; background:rgba(255,255,255,.97); color:#1f2937;
+  border:1px solid #e5e7eb; font-size:12.5px; line-height:1.65; font-variant-numeric:tabular-nums;
+  box-shadow:0 8px 24px rgba(15,23,42,.12);
+}
+.iv-tooltip div { display:flex; justify-content:space-between; align-items:center; gap:14px; }
+.iv-tooltip time { display:block; color:#6b7280; font-size:12px; margin-bottom:3px; font-weight:500; }
 .iv-chart .iv-note { margin-top:6px; }
+.iv-guide { margin-top:12px; border-radius:8px; background:#f8fafc; border:1px solid #eaeef4; padding:10px 14px; font-size:13px; color:#334155; }
+.iv-guide summary { cursor:pointer; list-style:none; display:flex; align-items:center; justify-content:space-between; gap:10px; color:#1e293b; }
+.iv-guide summary::-webkit-details-marker { display:none; }
+.iv-guide-teaser { display:flex; align-items:center; gap:8px; min-width:0; flex:1; }
+.iv-guide-teaser span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#475569; }
+.iv-guide-more { flex:0 0 auto; color:#2563eb; font-weight:600; font-size:12.5px; }
+.iv-guide[open] .iv-guide-more::after { content:"收起"; }
+.iv-guide:not([open]) .iv-guide-more::after { content:"更多 ›"; }
+.iv-guide-body { margin-top:12px; padding-top:12px; border-top:1px solid #e2e8f0; line-height:1.75; }
+.iv-guide-body h3 { font-size:13.5px; font-weight:700; color:#0f172a; margin:12px 0 4px; }
+.iv-guide-body p { margin:4px 0; color:#334155; font-size:13px; }
+.iv-guide-levels { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:6px 10px; margin:8px 0; padding:0; list-style:none; }
+.iv-guide-levels li { display:flex; align-items:center; gap:6px; padding:5px 9px; border-radius:6px; background:#fff; border:1px solid #edf2f7; font-size:12.5px; font-variant-numeric:tabular-nums; }
+.iv-guide-levels b { font-weight:700; }
+/* 指数详情页 · 持仓股列表 */
+.iv-holdings { margin-top:16px; padding:18px 20px; }
+.iv-holdings-head { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px 14px; margin-bottom:12px; }
+.iv-holdings-title { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.iv-holdings-badge { font-size:12px; font-weight:600; padding:2px 8px; border-radius:999px; background:#f1f5f9; color:#475569; font-variant-numeric:tabular-nums; }
+.iv-holdings-meta { font-size:12.5px; color:var(--iv-muted); font-variant-numeric:tabular-nums; }
+.iv-holdings-wrap { overflow-x:auto; }
+.iv-holdings-table { width:100%; min-width:780px; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+.iv-holdings-table thead th { padding:9px 10px; border-bottom:1px solid #edf2f7; font-size:12.5px; font-weight:600; color:#64748b; text-align:right; white-space:nowrap; background:#fafbfc; }
+.iv-holdings-table thead th:first-child { text-align:left; padding-left:6px; }
+.iv-holdings-table thead th button { appearance:none; border:0; background:transparent; padding:0; color:inherit; font:inherit; cursor:pointer; display:inline-flex; align-items:center; gap:3px; }
+.iv-holdings-table thead th button:hover { color:#0f172a; }
+.iv-holdings-table thead th button.is-sort { color:#ef4444; }
+.iv-holdings-table tbody td { padding:11px 10px; border-bottom:1px solid #f1f5f9; text-align:right; font-size:14px; font-weight:500; color:#1e293b; white-space:nowrap; }
+.iv-holdings-table tbody tr:hover td { background:#f8fafc; }
+.iv-holdings-table tbody td:first-child { text-align:left; padding-left:6px; }
+.iv-shell a.iv-hold-name { display:block; font-size:14.5px; font-weight:600; color:#111827; text-decoration:none; line-height:1.35; }
+.iv-shell a.iv-hold-name:hover { color:#111827; text-decoration:underline; text-underline-offset:3px; }
+.iv-hold-sub { display:inline-flex; align-items:center; gap:5px; margin-top:2px; font-size:11.5px; color:#94a3b8; font-weight:500; }
+.iv-mkt-tag { display:inline-flex; align-items:center; justify-content:center; padding:0 4px; min-width:22px; height:15px; border-radius:3px; font-size:10px; font-weight:700; color:#fff; letter-spacing:.02em; }
+.iv-mkt-HK { background:#3b82f6; }
+.iv-mkt-US { background:#ec4899; }
+.iv-mkt-SH { background:#ea580c; }
+.iv-mkt-SZ { background:#0ea5e9; }
+.iv-mkt-BJ { background:#8b5cf6; }
+.iv-hold-wt { font-weight:650; color:#0f172a; }
+.iv-hold-up { color:#e11d48 !important; font-weight:600; }
+.iv-hold-down { color:#16a34a !important; font-weight:600; }
+.iv-hold-muted { color:#94a3b8 !important; font-weight:400; }
+.iv-holdings-foot { display:flex; align-items:center; justify-content:center; gap:10px; margin-top:14px; }
+.iv-hold-more-btn { appearance:none; border:1px solid #e2e8f0; background:#f8fafc; color:#334155; border-radius:8px; padding:8px 20px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; transition:background .15s ease, border-color .15s ease; }
+.iv-hold-more-btn:hover { background:#eef2f7; border-color:#cbd5e1; color:#0f172a; }
+.iv-hold-collapse-btn { appearance:none; border:0; background:transparent; color:#64748b; font:inherit; font-size:12.5px; cursor:pointer; padding:6px 10px; }
+.iv-hold-collapse-btn:hover { color:#0f172a; text-decoration:underline; }
+.iv-holdings-status { padding:22px 12px; text-align:center; color:#94a3b8; font-size:13px; }
 @media (max-width:650px) {
   .iv-page { padding:12px 12px 24px; }
   .market-site-nav { padding:8px 9px; margin-bottom:16px; gap:6px; }
@@ -269,5 +338,7 @@
   .iv-card .iv-metric { margin:6px 0; }
   .iv-card strong { font-size:24px; }
   .iv-chart { padding:14px; }
+  .iv-chart-summary { padding:10px 8px; }
+  .iv-chart-stat strong { font-size:15px; }
   .iv-plot canvas { height:300px; }
 }

@@ -78,6 +78,61 @@
     .ft-wrapup-table td.col-gap-pos { background: #fee2e2; color: #b91c1c; font-weight: 600; text-align: right; }
     .ft-wrapup-table td.col-gap-neg { background: #dcfce7; color: #047857; font-weight: 600; text-align: right; }
     .ft-wrapup-table td.col-gap-na { background: #f8fafc; color: #94a3b8; text-align: right; }
+    .ft-wrapup-table th .col-fy-sub { display: block; font-size: 10.5px; font-weight: 500; color: #64748b; margin-top: 1px; }
+    .ft-fy-banner { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 12.5px; line-height: 1.55; }
+    /* 收支拆解 · 利润流转桑基图 */
+    .ft-sankey-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+    .ft-sankey-title-group { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .ft-sk-legend { display: inline-flex; align-items: center; gap: 14px; font-size: 13px; color: #475569; font-weight: 600; }
+    .ft-sk-leg { display: inline-flex; align-items: center; gap: 6px; }
+    .ft-sk-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+    .ft-sk-meta { font-size: 12.5px; color: #64748b; font-variant-numeric: tabular-nums; }
+    .ft-sk-head-right { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .ft-sk-yoy-btn { appearance: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid #e2e8f0; border-radius: 999px; background: #fff; color: #334155; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+    .ft-sk-yoy-btn:hover { border-color: #cbd5e1; background: #f8fafc; }
+    .ft-sk-yoy-dot { width: 16px; height: 16px; border-radius: 999px; border: 1.5px solid #cbd5e1; display: inline-flex; align-items: center; justify-content: center; background: #fff; transition: background .15s ease, border-color .15s ease; }
+    .ft-sk-yoy-dot svg { opacity: 0; transition: opacity .12s ease; }
+    .ft-sk-yoy-btn[aria-pressed="true"] { border-color: #fecdd3; background: #fff1f2; color: #be123c; }
+    .ft-sk-yoy-btn[aria-pressed="true"] .ft-sk-yoy-dot { background: #f43f5e; border-color: #f43f5e; }
+    .ft-sk-yoy-btn[aria-pressed="true"] .ft-sk-yoy-dot svg { opacity: 1; }
+    .ft-sankey-wrap { position: relative; width: 100%; overflow-x: auto; padding: 6px 0 2px; }
+    .ft-sankey-svg { display: block; width: 100%; min-width: 880px; height: auto; user-select: none; }
+    .ft-sk-ribbon { transition: fill-opacity .18s ease, stroke-opacity .18s ease; cursor: pointer; }
+    .ft-sk-ribbon:hover, .ft-sk-ribbon.is-hi { fill-opacity: .48 !important; stroke-opacity: .85 !important; }
+    .ft-sk-node { transition: filter .18s ease; cursor: pointer; }
+    .ft-sk-node:hover { filter: brightness(1.07); }
+    .ft-sk-tip { position: absolute; pointer-events: none; z-index: 20; min-width: 185px; max-width: 280px; background: rgba(15, 23, 42, .94); color: #f8fafc; border-radius: 9px; padding: 9px 12px; font-size: 12px; line-height: 1.65; box-shadow: 0 10px 26px rgba(15, 23, 42, .22); font-variant-numeric: tabular-nums; }
+    .ft-sk-tip b { color: #fff; font-size: 13px; display: block; margin-bottom: 2px; }
+    .ft-sk-tip .sk-row { display: flex; justify-content: space-between; gap: 14px; }
+    .ft-sk-tip .sk-sub { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(148, 163, 184, .28); color: #cbd5e1; font-size: 11.5px; }
+    .ft-sk-timeline { margin-top: 12px; padding-top: 12px; border-top: 1px solid #eef2f7; }
+    .ft-sk-track-box { position: relative; height: 28px; margin: 0 14px; display: flex; align-items: center; }
+    .ft-sk-rail { position: relative; width: 100%; height: 10px; border-radius: 999px; background: #edf2f7; }
+    .ft-sk-marks { position: absolute; inset: 0; pointer-events: none; }
+    .ft-sk-mark { position: absolute; top: 50%; width: 1.5px; height: 6px; border-radius: 1px; background: #cbd5e1; transform: translate(-50%, -50%); }
+    .ft-sk-mark.is-active { background: #f43f5e; height: 8px; }
+    .ft-sk-slider { -webkit-appearance: none; appearance: none; position: absolute; top: 50%; left: -14px; width: calc(100% + 28px); height: 28px; margin: 0; transform: translateY(-50%); background: transparent; outline: none; cursor: pointer; z-index: 2; }
+    .ft-sk-slider::-webkit-slider-runnable-track { height: 10px; background: transparent; border: 0; }
+    .ft-sk-slider::-moz-range-track { height: 10px; background: transparent; border: 0; }
+    .ft-sk-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 28px; height: 24px; margin-top: -7px; border-radius: 7px; background-color: #fff; border: 1px solid #cbd5e1; box-shadow: 0 2px 6px rgba(15, 23, 42, .14); cursor: grab; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Crect x='1.5' y='1.5' width='1.4' height='9' rx='0.7' fill='%2394a3b8'/%3E%3Crect x='5.3' y='1.5' width='1.4' height='9' rx='0.7' fill='%2394a3b8'/%3E%3Crect x='9.1' y='1.5' width='1.4' height='9' rx='0.7' fill='%2394a3b8'/%3E%3C/svg%3E"); background-position: center; background-repeat: no-repeat; background-size: 12px 12px; }
+    .ft-sk-slider::-webkit-slider-thumb:active { cursor: grabbing; border-color: #94a3b8; }
+    .ft-sk-slider::-moz-range-thumb { width: 28px; height: 24px; border-radius: 7px; background-color: #fff; border: 1px solid #cbd5e1; box-shadow: 0 2px 6px rgba(15, 23, 42, .14); cursor: grab; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Crect x='1.5' y='1.5' width='1.4' height='9' rx='0.7' fill='%2394a3b8'/%3E%3Crect x='5.3' y='1.5' width='1.4' height='9' rx='0.7' fill='%2394a3b8'/%3E%3Crect x='9.1' y='1.5' width='1.4' height='9' rx='0.7' fill='%2394a3b8'/%3E%3C/svg%3E"); background-position: center; background-repeat: no-repeat; background-size: 12px 12px; }
+    .ft-sk-ticks { position: relative; height: 22px; margin: 6px 14px 0; font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
+    .ft-sk-tick { position: absolute; top: 0; appearance: none; border: 0; background: transparent; padding: 2px 4px; font: inherit; color: #64748b; cursor: pointer; border-radius: 4px; white-space: nowrap; transform: translateX(-50%); }
+    .ft-sk-tick.is-first { transform: translateX(0); }
+    .ft-sk-tick.is-last { transform: translateX(-100%); }
+    .ft-sk-tick:hover { color: #0f172a; background: #f1f5f9; }
+    .ft-sk-tick.is-active { color: #f43f5e; font-weight: 700; }
+    @media (max-width: 900px) { .ft-sk-tick.is-minor { display: none; } }
+    .ft-sk-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+    .ft-sk-play-wrap { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; color: #64748b; }
+    .ft-sk-play { appearance: none; width: 38px; height: 38px; border: 0; border-radius: 999px; background: #f43f5e; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 12px rgba(244, 63, 94, .28); transition: transform .12s ease, background .15s ease; }
+    .ft-sk-play:hover { background: #e11d48; transform: scale(1.04); }
+    .ft-sk-nav { display: inline-flex; align-items: center; gap: 8px; }
+    .ft-sk-nav-btn { appearance: none; border: 1px solid #e2e8f0; background: #f8fafc; color: #334155; border-radius: 8px; padding: 7px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
+    .ft-sk-nav-btn:hover:not(:disabled) { background: #eef2f7; border-color: #cbd5e1; color: #0f172a; }
+    .ft-sk-nav-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .ft-sk-empty { padding: 36px 16px; text-align: center; color: #94a3b8; font-size: 13px; }
     @media (max-width: 960px) { .ft-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   </style>
   <script src="/assets/financial-tracker.js" defer></script>
@@ -135,6 +190,7 @@
         </div>
       </div>
       <div id="ft-ann-bar" hidden style="margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:#64748b"></div>
+      <div id="ft-fy-banner" class="ft-fy-banner" hidden></div>
     </div>
 
     <div class="ft-status" id="ft-status">正在加载默认标的（小米集团 01810.HK）近 3 年财报…</div>
@@ -194,6 +250,53 @@
           <small>自动结合同环比增速、毛利率、费用率与现金流变化生成</small>
         </div>
         <div class="ft-analysis" id="ft-analysis"></div>
+      </section>
+
+      <section id="ft-sankey-section">
+        <div class="ft-sankey-head">
+          <div class="ft-sankey-title-group">
+            <h2>收支拆解 · 利润流转桑基图</h2>
+            <div class="ft-sk-legend" aria-label="图例">
+              <span class="ft-sk-leg"><i style="background:#f59e0b"></i>收入 / 收益</span>
+              <span class="ft-sk-leg"><i style="background:#3b82f6"></i>成本 / 费用 / 税项</span>
+              <span class="ft-sk-leg"><i style="background:#f43f5e"></i>各级利润</span>
+            </div>
+          </div>
+          <div class="ft-sk-head-right">
+            <button type="button" class="ft-sk-yoy-btn" id="ft-sankey-yoy" aria-pressed="false" title="显示/隐藏各科目同比变化百分比">
+              <span class="ft-sk-yoy-dot" aria-hidden="true">
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 6.2L5 8.7L9.5 3.6" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span>同比</span>
+            </button>
+            <div class="ft-sk-meta" id="ft-sankey-meta"></div>
+          </div>
+        </div>
+        <div class="ft-sankey-wrap" id="ft-sankey-wrap">
+          <svg class="ft-sankey-svg" id="ft-sankey-svg" viewBox="0 0 1120 430" preserveAspectRatio="xMidYMid meet" role="img" aria-label="企业财报利润流转桑基图"></svg>
+          <div class="ft-sk-tip" id="ft-sankey-tip" hidden></div>
+        </div>
+        <div class="ft-sk-timeline" id="ft-sankey-timeline">
+          <div class="ft-sk-track-box">
+            <div class="ft-sk-rail">
+              <div class="ft-sk-marks" id="ft-sankey-marks"></div>
+            </div>
+            <input type="range" class="ft-sk-slider" id="ft-sankey-slider" min="0" max="0" value="0" aria-label="切换报告期">
+          </div>
+          <div class="ft-sk-ticks" id="ft-sankey-ticks"></div>
+          <div class="ft-sk-actions">
+            <div class="ft-sk-play-wrap">
+              <button type="button" class="ft-sk-play" id="ft-sankey-play" title="自动轮播各期利润流转" aria-label="播放或暂停">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l10-5.5z"/></svg>
+              </button>
+              <span id="ft-sankey-hint">拖动时间轴、点击刻度或点击播放，动态追踪各期利润衰减路径（悬停节点/流带查看明细）</span>
+            </div>
+            <div class="ft-sk-nav">
+              <button type="button" class="ft-sk-nav-btn" id="ft-sankey-prev">◀ 上一期</button>
+              <button type="button" class="ft-sk-nav-btn" id="ft-sankey-next">下一期 ▶</button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section>
