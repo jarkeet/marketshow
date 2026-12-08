@@ -8,6 +8,8 @@ const filter = el("etf-filter");
 const search = el("etf-search");
 const sort = el("etf-sort");
 const canvas = el("etf-chart");
+const replayCursor = el("etf-chart-cursor");
+const replayTooltip = el("etf-chart-tooltip");
 const roleNames = {main:"主预警", history:"历史持仓观察", theme:"央企主题"};
 const assessmentVersion = 8;
 const format = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:2});
@@ -28,8 +30,9 @@ const historyPending = data => ["queued", "loading"].includes(data?.historyDownl
 
 let dashboard;
 let replay;
-let focusTime = "";
-let focusRange = null;
+let replayFocus = null;
+let replayPlot = null;
+let replayPointer = null;
 let dashboardRequest = 0;
 let replayRequest = 0;
 
@@ -131,21 +134,29 @@ function renderTable() {
 function renderEvents() {
   const events = dashboard.events;
   const ready = dashboard.funds.some(f => f.role === "main" && f.metrics?.baselineDays >= 30);
+  const clearEvents = (dashboard.assessment?.intervention?.events ?? []).slice().sort((a, b) => b.end - a.end).map(event => {
+    const tail = event.basis === "tail_spike";
+    const start = hhmm(event.start), end = hhmm(event.end);
+    return `<button type="button" class="etf-event" data-alert="clear" data-code="${esc(event.code)}" data-start="${start}" data-end="${end}">
+      <strong>${start}–${end} · ${tail ? "尾盘单只放量" : "主池跨指数持续放量"}</strong><span class="etf-tag" data-alert="clear">动作明显</span>
+      <p>${tail ? esc(event.code) + " · " : ""}${money(event.amount)} · ${tail ? "" : "窗口最高 "}${multiple(event.multiple)}</p>
+    </button>`;
+  });
   const highlights = (dashboard.assessment?.bursts ?? []).map(burst =>
-    `<button type="button" class="etf-event" data-code="${esc(burst.codes[0])}" data-at="${hhmm(burst.end)}">
+    `<button type="button" class="etf-event" data-code="${esc(burst.codes[0])}" data-start="${hhmm(burst.end - 5)}" data-end="${hhmm(burst.end)}">
       <strong>${burstWindow(burst.end)} · 主池放量</strong>
       <p>${burst.codes.length} 只 ETF · ${burst.groups} 个指数 · ${money(burst.amount)} · ${multiple(burst.multiple)}</p>
     </button>`);
   const groupEvents = events.map(event => {
     const fund = dashboard.funds.find(item => item.group === event.group);
     const codes = event.codes.map(esc).join("、");
-    return `<button type="button" class="etf-event" data-code="${esc(event.codes[0])}" data-at="${esc(event.peak)}">
+    return `<button type="button" class="etf-event" data-code="${esc(event.codes[0])}" data-start="${hhmm(minutes(event.peak) - 5)}" data-end="${esc(event.peak)}">
       <strong>${esc(event.first === event.last ? event.first : event.first + "–" + event.last)} · ${esc(fund?.index || event.group)}</strong><span class="etf-tag" data-alert="${esc(event.kind)}">${event.kind === "group" ? "组级放量" : "单品放量"}</span>
       <p>${codes} · ${amount(event.amount)}元 · P${number(event.percentile)}</p>
-      <p>峰值 ${esc(event.peak)} · 买方待核验</p>
+      <p>峰值窗口 ${burstWindow(minutes(event.peak))} · 买方待核验</p>
     </button>`;
   });
-  el("etf-events").innerHTML = [...highlights, ...groupEvents].join("")
+  el("etf-events").innerHTML = [...clearEvents, ...highlights, ...groupEvents].join("")
     || `<p class="etf-empty">${ready ? "所选交易日暂无放量事件。" : "正在积累可用基线，样本就绪后显示放量事件。"}</p>`;
 }
 
@@ -226,8 +237,9 @@ function assessmentEvidence(result, ready) {
       minute?.codes[0], minute?.minute],
   ];
   evidence.innerHTML = rows.map(([label, value, detail, code, minute]) => {
+    const focus = minute == null ? `data-start="${hhmm(peak.end - 5)}" data-end="${hhmm(peak.end)}"` : `data-at="${hhmm(minute)}"`;
     const summary = code
-      ? '<button type="button" data-code="' + esc(code) + '" data-at="' + hhmm(minute ?? peak.end) + '" title="打开分钟回放">' + esc(value) + '</button>'
+      ? `<button type="button" data-code="${esc(code)}" ${focus} title="打开分钟回放">${esc(value)}</button>`
       : esc(value);
     return '<div><dt>' + esc(label) + '</dt><dd>' + summary + '</dd>' + (detail ? '<small>' + esc(detail) + '</small>' : "") + '</div>';
   }).join("");
@@ -245,7 +257,7 @@ function renderSustained(result, ready) {
     const from = hhmm(period.start);
     const through = hhmm(period.end);
     return `<tr>
-      <td><button type="button" data-code="${esc(period.code)}" data-at="${hhmm(period.peakEnd)}"
+      <td><button type="button" data-code="${esc(period.code)}"
         data-start="${from}" data-end="${through}" title="回放放量时段">${from}–${through}</button>
         <small>${period.end - period.start} 分钟</small></td>
       <td>${money(period.amount)}</td><td>${multiple(period.multiple)}</td>
@@ -304,6 +316,7 @@ function renderAssessment(data) {
 }
 
 function render(data) {
+  if (dashboard?.day !== data.day) replayFocus = null;
   dashboard = data;
   if (replaySelect.options.length === 0) {
     replaySelect.innerHTML = data.funds.map(f => `<option value="${f.code}">${f.code} ${esc(f.index)} · ${esc(f.provider)}</option>`).join("");
@@ -332,32 +345,62 @@ function render(data) {
   renderEvents();
 }
 
+function replayFocusPoint(points, span) {
+  if (!replayFocus) return null;
+  if (replayFocus.time) return points.find(([label]) => label === replayFocus.time) ?? null;
+  const {start, end} = replayFocus;
+  const startMinute = minutes(start);
+  let peak = null;
+  for (const point of points) {
+    const [label, value] = point;
+    // Replay timestamps label the end of each bar. Use only bars contained in the event window.
+    if (label <= end && minutes(label) - span >= startMinute && (!peak || value > peak[1])) peak = point;
+  }
+  return peak;
+}
+
 function drawChart() {
   const points = replay?.points ?? [];
   const span = replay?.span ?? 1;
+  const focused = replayFocusPoint(points, span);
+  const focusLabel = focused?.[0];
+  const day = replay?.day ?? dashboard?.day;
+  const focusNote = replayFocus?.start
+    ? ` · 事件窗口 ${replayFocus.start}–${replayFocus.end} · ${focusLabel
+      ? `该 ETF ${span === 1 ? "单分钟" : "5 分钟"}成交峰值 ${focusLabel}` : "窗口内暂无完整成交数据"}`
+    : replayFocus?.time ? ` · 定位 ${replayFocus.time}${focusLabel ? "" : " · 该时点暂无成交数据"}` : "";
+  el("etf-chart-note").textContent = day ? day + focusNote : "选择 ETF 查看成交额和价格。";
   el("etf-chart-empty").hidden = points.length > 0;
   el("etf-chart-meta").textContent = points.length
     ? `${points[0][0]} 至 ${points.at(-1)[0]} · 柱为成交额，蓝线为价格${replay.closeAuction ? " · 橙柱为 14:57 至 15:00 收盘段成交额" : ""}`
     : "";
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
-  if (!width || !height) return;
+  replayPlot = null;
+  if (!width || !height) {
+    updateReplayHover();
+    return;
+  }
   const ratio = window.devicePixelRatio || 1;
   canvas.width = Math.round(width * ratio);
   canvas.height = Math.round(height * ratio);
   const ctx = canvas.getContext("2d");
   ctx.scale(ratio, ratio);
-  if (!points.length) return;
+  if (!points.length) {
+    updateReplayHover();
+    return;
+  }
   const left = 56, right = width - 50, top = 18, bottom = height - 28;
   const x = label => left + plotMinute(label) / 240 * (right - left);
+  replayPlot = {left, right, top, bottom, x};
   const max = Math.max(1, ...points.map(p => p[1]));
   const prices = points.map(p => p[2]);
   const minPrice = Math.min(...prices);
   const maxPrice = Math.max(...prices);
   const yPrice = value => top + (bottom - top) * (maxPrice === minPrice ? .5 : (maxPrice - value) / (maxPrice - minPrice));
-  if (focusRange) {
-    const [start, end] = focusRange;
-    ctx.fillStyle = "#fff1dd";
+  if (replayFocus?.start) {
+    const {start, end} = replayFocus;
+    ctx.fillStyle = "#fff0ee";
     ctx.fillRect(x(start), top, x(end) - x(start), bottom - top);
   }
   ctx.font = '11px "Microsoft YaHei", sans-serif';
@@ -382,7 +425,7 @@ function drawChart() {
   const barWidth = Math.max(1, (right - left) * span / 240);
   for (const [label, value] of points) {
     const h = (bottom - top) * value / max;
-    ctx.fillStyle = label === focusTime || (label === "15:00" && replay.closeAuction) ? "#a44917" : "#86b1d0";
+    ctx.fillStyle = label === focusLabel ? "#a92b23" : label === "15:00" && replay.closeAuction ? "#a44917" : "#86b1d0";
     ctx.fillRect(x(label) - barWidth / 2, bottom - h, barWidth, h);
   }
   ctx.strokeStyle = "#24578c";
@@ -402,15 +445,57 @@ function drawChart() {
     ctx.arc(x("15:00"), yPrice(points.at(-1)[2]), 3, 0, 2 * Math.PI);
     ctx.fill();
   }
-  if (focusTime) {
-    ctx.strokeStyle = "#a44917";
+  if (focusLabel) {
+    ctx.strokeStyle = "#a92b23";
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
-    ctx.moveTo(x(focusTime), top);
-    ctx.lineTo(x(focusTime), bottom);
+    ctx.moveTo(x(focusLabel), top);
+    ctx.lineTo(x(focusLabel), bottom);
     ctx.stroke();
     ctx.setLineDash([]);
   }
+  updateReplayHover();
+}
+
+function updateReplayHover() {
+  replayCursor.hidden = true;
+  replayTooltip.hidden = true;
+  if (!replayPlot || !replayPointer) return;
+  const {left, right, top, bottom, x} = replayPlot;
+  const rect = canvas.getBoundingClientRect();
+  const px = replayPointer.clientX - rect.left;
+  const py = replayPointer.clientY - rect.top;
+  if (px < left || px > right || py < top || py > bottom) return;
+
+  const maxDistance = (right - left) * replay.span / 480;
+  let nearest = null;
+  let distance = Infinity;
+  for (const point of replay.points) {
+    const offset = Math.abs(x(point[0]) - px);
+    if (offset < distance) {
+      nearest = point;
+      distance = offset;
+    }
+  }
+  if (!nearest || distance > maxDistance) return;
+  const [label, value, price] = nearest;
+  const auction = replay.closeAuction && label === "15:00";
+  el("etf-chart-tooltip-time").textContent = auction ? "14:57–15:00 收盘段"
+    : replay.span === 5 ? burstWindow(minutes(label)) : label;
+  el("etf-chart-tooltip-amount").textContent = money(value);
+  el("etf-chart-tooltip-price").textContent = price.toFixed(3) + " 元";
+
+  const column = x(label);
+  replayCursor.style.left = `${column}px`;
+  replayCursor.style.top = `${top}px`;
+  replayCursor.style.height = `${bottom - top}px`;
+  replayCursor.hidden = false;
+  replayTooltip.hidden = false;
+  const tooltipX = column + replayTooltip.offsetWidth + 12 <= rect.width
+    ? column + 12 : Math.max(0, column - replayTooltip.offsetWidth - 12);
+  const tooltipY = Math.max(0, Math.min(py + 12, rect.height - replayTooltip.offsetHeight));
+  replayTooltip.style.left = `${tooltipX}px`;
+  replayTooltip.style.top = `${tooltipY}px`;
 }
 
 async function loadReplay() {
@@ -422,8 +507,6 @@ async function loadReplay() {
     drawChart();
     return;
   }
-  el("etf-chart-note").textContent = day + (focusRange ? " · " + focusRange.join("–") + " · 峰值 " + focusTime
-    : focusTime ? " · 事件峰值 " + focusTime : " · 成交额单位为元");
   try {
     const result = await getJSON("/api/etf-monitor/replay", {day, code:key});
     if (request !== replayRequest) return;
@@ -460,12 +543,24 @@ function selectFund(event) {
   const target = event.target.closest("button[data-code]");
   if (!target) return;
   replaySelect.value = target.dataset.code;
-  focusTime = target.dataset.at || "";
-  focusRange = target.dataset.start ? [target.dataset.start, target.dataset.end] : null;
+  const {start, end, at} = target.dataset;
+  replayFocus = start ? {start, end} : at ? {time: at} : null;
+  clearReplayHover();
   renderTable();
   loadReplay();
-  if (target.closest("#etf-funds, #etf-verdict-evidence, #etf-sustained")) canvas.scrollIntoView({block:"nearest"});
+  canvas.scrollIntoView({block:"nearest"});
 }
+
+function clearReplayHover() {
+  replayPointer = null;
+  updateReplayHover();
+}
+
+canvas.addEventListener("pointermove", event => {
+  replayPointer = event;
+  updateReplayHover();
+});
+canvas.addEventListener("pointerleave", clearReplayHover);
 
 el("etf-funds").addEventListener("click", selectFund);
 el("etf-events").addEventListener("click", selectFund);
@@ -476,8 +571,8 @@ sort.addEventListener("change", renderTable);
 search.addEventListener("input", renderTable);
 function changeDay() {
   historyDate.value = daySelect.value;
-  focusTime = "";
-  focusRange = null;
+  replayFocus = null;
+  clearReplayHover();
   replay = null;
   replayRequest++;
   drawChart();
@@ -494,8 +589,8 @@ el("etf-date-picker").addEventListener("submit", event => {
   changeDay();
 });
 replaySelect.addEventListener("change", () => {
-  focusTime = "";
-  focusRange = null;
+  replayFocus = null;
+  clearReplayHover();
   renderTable();
   loadReplay();
 });

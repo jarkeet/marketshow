@@ -1100,7 +1100,7 @@ class WatchlistHandler(BaseHTTPRequestHandler):
         valuation_api = re.fullmatch(r"/api/index-valuations(?:/([a-z0-9]+))?/?", path)
         if valuation_api and (valuation_api[1] is None or valuation_api[1] in INDICES):
             try:
-                payload = index_valuation_data(valuation_api[1])
+                payload = index_valuation_data(valuation_api[1], refresh_in_background=True)
             except (OSError, ValueError) as error:
                 self.log_message("Index valuation: %s", error)
                 self._send_json({"error": "指数估值快照暂时不可用"}, 503)

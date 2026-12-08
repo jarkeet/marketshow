@@ -74,7 +74,8 @@
 .etf-panel-heading h2 { margin:0; font-size:17px; line-height:1.4; }
 .etf-panel-heading p { font-size:13px; }
 .etf-chart { position:relative; height:230px; margin:0 12px; }
-.etf-chart canvas { display:block; width:100%; height:100%; }
+.etf-chart canvas { display:block; width:100%; height:100%; cursor:crosshair; }
+.etf-chart-cursor { position:absolute; z-index:1; border-left:1px solid var(--blue); pointer-events:none; }
 .etf-chart p { position:absolute; inset:0; display:grid; place-items:center; margin:0; color:var(--muted); }
 .etf-chart p[hidden] { display:none; }
 .etf-chart-meta { min-height:20px; margin:0; padding:0 18px 13px; color:var(--muted); font-size:12px; }
@@ -86,6 +87,9 @@
 .etf-event p { margin:4px 0 0; color:var(--muted); font-size:12px; }
 .etf-tag { display:inline-block; margin-left:6px; padding:2px 6px; border-radius:5px; background:var(--pale); color:var(--blue); font-size:11px; font-weight:600; }
 .etf-tag[data-alert="group"] { background:#ffeddf; color:var(--orange); }
+.etf-event[data-alert="clear"] { box-shadow:inset 3px 0 #a92b23; }
+.etf-event[data-alert="clear"] strong, .etf-tag[data-alert="clear"] { color:#a92b23; }
+.etf-tag[data-alert="clear"] { background:#fff0ee; }
 .etf-table-wrap { overflow:auto; max-height:590px; border-top:1px solid var(--line); }
 .etf-table-wrap table { border-collapse:collapse; width:100%; min-width:850px; text-align:left; font-variant-numeric:tabular-nums; }
 .etf-table-wrap th { position:sticky; top:0; background:#edf3f9; color:#425774; z-index:1; }
@@ -192,10 +196,10 @@
 .etf-history-cursor { stroke:#192940; stroke-width:1; stroke-dasharray:4 2; pointer-events:none; }
 .etf-history-inspect { border-top:1px solid var(--line); padding-top:10px; }
 .etf-history-chart-wrap { position:relative; }
-.etf-history-tooltip { position:absolute; z-index:2; max-width:calc(100% - 12px); width:max-content; pointer-events:none; border:1px solid var(--line); border-radius:8px; padding:8px 11px; background:var(--paper); box-shadow:0 4px 15px #19294024; font-size:12px; font-variant-numeric:tabular-nums; }
-.etf-history-tooltip dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px 9px; margin:4px 0; }
-.etf-history-tooltip dt, .etf-history-tooltip small { color:var(--muted); }
-.etf-history-tooltip dd { margin:0; font-weight:600; }
+.etf-chart-tooltip, .etf-history-tooltip { position:absolute; z-index:2; max-width:calc(100% - 12px); width:max-content; pointer-events:none; border:1px solid var(--line); border-radius:8px; padding:8px 11px; background:var(--paper); box-shadow:0 4px 15px #19294024; font-size:12px; font-variant-numeric:tabular-nums; }
+.etf-chart-tooltip dl, .etf-history-tooltip dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px 9px; margin:4px 0; }
+.etf-chart-tooltip dt, .etf-history-tooltip dt, .etf-history-tooltip small { color:var(--muted); }
+.etf-chart-tooltip dd, .etf-history-tooltip dd { margin:0; font-weight:600; }
 .etf-page { --etf-index:#966312; }
 .etf-key-index { width:15px; flex-basis:15px; height:0; border-top:2px solid var(--etf-index); }
 .etf-history-svg .etf-index-axis { fill:var(--etf-index); }

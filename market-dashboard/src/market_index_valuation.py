@@ -6,11 +6,15 @@ from io import BytesIO
 import json
 import logging
 import math
-from threading import Lock
+import re
+from threading import Lock, Thread
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
+from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 
 from market_valuation import CSI_URL, ROOT, USER_AGENT, _atomic_json, _load_payload, _rolling_percentile, _weekly_series
 
@@ -60,8 +64,12 @@ DJ_SYMBOLS = {"931079": "CSI931079"}
 EM_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 HSTECH_KLINE_URL = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
 BALANCED_URL = "https://xushilu.com/api/valuation/{symbol}/history"
+JIUCAI_URL = "https://ai2.jiucaishuo.com/api/index-valuation"
+JIUCAI_GROUPS = ("jx", "gm", "hy", "cl", "zt", "jw", "qt")
 TENCENT_HK_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/hkfqkline/get"
 CSI_DETAIL_URL = "https://www.csindex.com.cn/#/indices/family/detail?indexCode="
+CSI_FACTSHEET_URL = "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/{}factsheet.pdf"
+CSI_FACTSHEET_ROE_CODES = {"399965", "931479"}
 CNI_DETAIL_URL = "https://www.cnindex.com.cn/module/index-detail.html?act_menu=1&indexCode="
 CNI_DAILY_URL = "https://hq.cnindex.com.cn/market/market/getIndexDailyData"
 CNI_CODES = {"399001", "399006", "980017"}
@@ -102,7 +110,11 @@ CACHE = ROOT / "data" / "market_index_valuations.json"
 CACHE_VERSION = 6
 MIN_HISTORY_WEEKS = 52
 MARKET_TZ = ZoneInfo("Asia/Shanghai")
-_LOCK = Lock()
+_REFRESH_LOCK = Lock()
+_CACHE_LOCK = Lock()
+_QUEUE_LOCK = Lock()
+_PENDING_REFRESHES = {}
+_RETRY_AFTER = {}
 _LOG = logging.getLogger(__name__)
 
 
@@ -264,6 +276,109 @@ def _balanced_valuation_history(spec, metric, today):
     if not rows:
         raise ValueError(f"No valid {field} history for {spec['symbol']}")
     return rows
+
+
+def _jiucai_symbol(slug, code):
+    symbol = HK_INDICES.get(slug, {}).get("symbol", code)
+    if slug in ("hsi", "hstech"):
+        return f"{symbol}.HI"
+    if code == "980017":
+        return f"{code}.CNI"
+    if code.startswith("399"):
+        return f"{code}.SZ"
+    suffix = "SH" if code.startswith("000") and code != "000813" else "CSI"
+    return f"{symbol}.{suffix}"
+
+
+def _jiucai_rows(group):
+    payload = _get(JIUCAI_URL, params={"category": group}).json()
+    if payload.get("category") != group or not isinstance(payload.get("rows"), list):
+        raise ValueError(f"Unexpected Jiucai valuation category {group}")
+    latest = date.fromisoformat(payload["new_update_time"]).isoformat()
+    snapshots = {}
+    for row in payload["rows"]:
+        if row.get("not_applicable") or row.get("stale") or row.get("update_time") != latest:
+            continue
+        pb = _number(row.get("pb"))
+        if pb is None:
+            # Some otherwise populated records contain a provider placeholder with zero PB.
+            continue
+        roe = row.get("roe")
+        start = row.get("start_date")
+        try:
+            start = date.fromisoformat(start).isoformat() if start else None
+        except (TypeError, ValueError):
+            start = None
+        snapshots[row["code"]] = {
+            "date": latest, "pb": pb, "pbPct": _number(row.get("pb_pct"), percentile=True), "pbStart": start,
+            "roe": round(roe * 100, 6) if type(roe) in (int, float) and math.isfinite(roe) else None,
+        }
+    return snapshots
+
+
+def _csi_factsheet_roe(code, today):
+    url = CSI_FACTSHEET_URL.format(code)
+    try:
+        page = PdfReader(BytesIO(_get(url).content)).pages[0].extract_text(extraction_mode="layout")
+    except (PdfReadError, IndexError) as error:
+        raise ValueError(f"Unreadable CSI factsheet for {code}") from error
+    if not re.search(rf"指数代码\s+{code}\s*$", page, re.M) or "计算用股本" not in page:
+        raise ValueError(f"Unexpected CSI factsheet for {code}")
+    report_date = re.search(r"^\s*(\d{4})年(\d{1,2})月(\d{1,2})日\s*$", page, re.M)
+    pe = re.search(r"滚动市盈率\s+([\d.]+)\s*$", page, re.M)
+    pb = re.search(r"市净率\s+([\d.]+)\s*$", page, re.M)
+    if report_date and pe and pb:
+        day = date(*(int(part) for part in report_date.groups()))
+        if day <= today and (pb_value := _number(pb[1])) is not None and (pe_value := _number(pe[1])) is not None:
+            return {"date": day.isoformat(), "roe": round(100 * pb_value / pe_value, 6), "url": url}
+    return None
+
+
+def _refresh_valuation_fallback(cached, now, slot):
+    records = cached["records"]
+    missing = {}
+    for slug, (code, _, _) in INDICES.items():
+        if code == GOLD_ETF_CODE:
+            continue
+        record = records.setdefault(slug, {})
+        observations = record.get("valuations", {})
+        latest = observations.get(max(observations, default=None), {})
+        if latest.get("pbPct") is None or latest.get("roe") is None:
+            missing[slug] = code
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        snapshots = {group: pool.submit(_jiucai_rows, group)
+                     for group in JIUCAI_GROUPS} if missing else {}
+        histories = {}
+        for slug, code in missing.items():
+            if code not in BALANCED_PB_FALLBACK_CODES and code not in MAINLAND_BALANCED_METRICS and slug not in HK_BALANCED_METRICS:
+                continue
+            spec = HK_INDICES.get(slug, {"symbol": code})
+            primary = HK_BALANCED_METRICS.get(slug, MAINLAND_BALANCED_METRICS.get(code, ()))
+            for metric in ("pb", "pe"):
+                if metric not in primary or not records[slug].get("balancedRows", {}).get(metric):
+                    histories[slug, metric] = pool.submit(_balanced_valuation_history, spec, metric, now.date())
+
+        candidates = {_jiucai_symbol(slug, code): slug for slug, code in missing.items()}
+        for group, job in snapshots.items():
+            for symbol, snapshot in (_result(job, f"Jiucai index valuations {group}") or {}).items():
+                if (slug := candidates.get(symbol)) is None:
+                    continue
+                cutoff = 17 if slug in HK_INDICES else 16
+                end = now.date() if now.hour >= cutoff else now.date() - timedelta(days=1)
+                existing = records[slug].get("jiucai", {})
+                if existing.get("date", "") <= snapshot["date"] <= end.isoformat():
+                    records[slug]["jiucai"] = snapshot
+        for (slug, metric), job in histories.items():
+            if rows := _result(job, f"{slug} supplementary {metric} history"):
+                records[slug].setdefault("balancedSupplement", {}).setdefault(metric, {}).update(rows)
+        factsheets = {slug: pool.submit(_csi_factsheet_roe, code, now.date()) for slug, code in missing.items()
+                      if code in CSI_FACTSHEET_ROE_CODES and records[slug].get("jiucai", {}).get("roe") is None}
+        for slug, job in factsheets.items():
+            if snapshot := _result(job, f"{slug} CSI factsheet ROE"):
+                if snapshot["date"] >= records[slug].get("csiFactsheetRoe", {}).get("date", ""):
+                    records[slug]["csiFactsheetRoe"] = snapshot
+    cached["fallbackSlot"] = slot
 
 
 def _cni_closes(code, now):
@@ -512,61 +627,112 @@ def _refresh_detail_history(slug, record, now, slot):
     return True
 
 
-def load_index_valuations(slug=None):
-    """Refresh each source at most once per Shanghai day session and retain last good data."""
-    now = datetime.now(MARKET_TZ)
-    slot = f"{now:%Y-%m-%d}-{'evening' if now.hour >= 18 else 'day'}"
-    with _LOCK:
+def _read_valuation_cache():
+    with _CACHE_LOCK:
         try:
             cached = _load_payload(CACHE)
         except (FileNotFoundError, ValueError):
             cached = {}
-        cache_version = cached.get("version")
-        changed = cache_version != CACHE_VERSION
-        if cache_version == 2:
-            cached.pop("hkSlot", None)
-            cached.pop("hkHistoryEtag", None)
-            for record in cached.get("records", {}).values():
-                record.pop("history", None)
-                record.pop("historySlot", None)
-        elif changed and cache_version not in (3, 4, 5):
-            cached = {"records": {
-                slug: {"official": entry["official"]}
-                for slug, entry in cached.get("records", {}).items() if "official" in entry
-            }}
-        if cache_version in (2, 3):
-            for record in cached.get("records", {}).values():
-                record.pop("psRows", None)
-                if "estimates" in record:
-                    record["estimates"] = {day: {"pb": values["pb"]}
-                                           for day, values in record["estimates"].items() if values.get("pb")}
-        cached["version"] = CACHE_VERSION
-        refresh_all = cached.get("slot") != slot or cache_version in (4, 5)
-        records = cached.get("records", {})
-        pending = [
-            slug for slug in INDICES
-            if slug not in HK_INDICES and (refresh_all or slug not in records)
-        ]
+    if not isinstance(cached, dict):
+        cached = {}
+    version = cached.get("version")
+    if version == 2:
+        cached.pop("hkSlot", None)
+        cached.pop("hkHistoryEtag", None)
+        for record in cached.get("records", {}).values():
+            record.pop("history", None)
+            record.pop("historySlot", None)
+    elif version != CACHE_VERSION and version not in (3, 4, 5):
+        cached = {"records": {
+            slug: {"official": entry["official"]}
+            for slug, entry in cached.get("records", {}).items() if "official" in entry
+        }}
+    if version in (2, 3):
+        for record in cached.get("records", {}).values():
+            record.pop("psRows", None)
+            if "estimates" in record:
+                record["estimates"] = {day: {"pb": values["pb"]}
+                                       for day, values in record["estimates"].items() if values.get("pb")}
+    cached["version"] = CACHE_VERSION
+    cached.setdefault("records", {})
+    return cached, version
+
+
+def _valuation_slot(now):
+    return f"{now:%Y-%m-%d}-{'evening' if now.hour >= 18 else 'day'}"
+
+
+def _refresh_needs(cached, version, slot, slug):
+    records = cached["records"]
+    refresh_all = cached.get("slot") != slot or version in (4, 5)
+    refresh_hk_all = cached.get("hkSlot") != slot or version in (4, 5)
+    mainland = [key for key in INDICES if key not in HK_INDICES and (refresh_all or key not in records)]
+    hong_kong = [key for key in HK_INDICES if refresh_hk_all or key not in records]
+    detail = (slug in INDICES and INDICES[slug][0] != GOLD_ETF_CODE
+              and records.get(slug, {}).get("chartHistorySlot") != slot)
+    return mainland, hong_kong, cached.get("danjuanSlot") != slot, cached.get("fallbackSlot") != slot, detail
+
+
+def load_index_valuations(slug=None):
+    """Refresh each source at most once per Shanghai day session and retain last good data."""
+    with _REFRESH_LOCK:
+        now = datetime.now(MARKET_TZ)
+        slot = _valuation_slot(now)
+        cached, version = _read_valuation_cache()
+        pending, pending_hk, refresh_danjuan, refresh_fallback, refresh_detail = _refresh_needs(cached, version, slot, slug)
         if pending:
             cached = _refresh(cached, now, slot, pending)
-            changed = True
-        refresh_hk_all = cached.get("hkSlot") != slot or cache_version in (4, 5)
-        pending_hk = [slug for slug in HK_INDICES if refresh_hk_all or slug not in cached["records"]]
         if pending_hk:
             _refresh_hk(cached, now, slot, pending_hk)
-            changed = True
-        if cached.get("danjuanSlot") != slot:
+        if refresh_danjuan:
             _refresh_danjuan(cached, now, slot)
-            changed = True
-        if slug in INDICES and INDICES[slug][0] != GOLD_ETF_CODE:
-            record = cached["records"][slug]
-            changed = _refresh_detail_history(slug, record, now, slot) or changed
-        if changed:
-            _atomic_json(cached, CACHE)
+        if refresh_fallback:
+            _refresh_valuation_fallback(cached, now, slot)
+        if refresh_detail:
+            _refresh_detail_history(slug, cached["records"][slug], now, slot)
+        if version != CACHE_VERSION or pending or pending_hk or refresh_danjuan or refresh_fallback or refresh_detail:
+            with _CACHE_LOCK:
+                _atomic_json(cached, CACHE)
     return cached["records"]
 
 
-def _estimated_pb_series(record):
+def _refresh_valuation_queue(slug):
+    while True:
+        retry_after = 0
+        try:
+            load_index_valuations(slug)
+        except Exception:
+            _LOG.exception("Refreshing index valuations for %s", slug or "the index list")
+            retry_after = monotonic() + 30
+        with _QUEUE_LOCK:
+            _RETRY_AFTER[slug] = retry_after
+            del _PENDING_REFRESHES[slug]
+            if not _PENDING_REFRESHES:
+                return
+            slug = next(iter(_PENDING_REFRESHES))
+
+
+def _schedule_valuation_refresh(slug):
+    """Coalesce requests by page and serialize updates to the shared snapshot."""
+    with _QUEUE_LOCK:
+        if slug in _PENDING_REFRESHES:
+            return True
+        if monotonic() < _RETRY_AFTER.get(slug, 0):
+            return False
+        start_worker = not _PENDING_REFRESHES
+        _PENDING_REFRESHES[slug] = None
+        if start_worker:
+            try:
+                Thread(target=_refresh_valuation_queue, args=(slug,), daemon=True).start()
+            except RuntimeError:
+                _LOG.exception("Starting the index valuation refresh worker")
+                del _PENDING_REFRESHES[slug]
+                _RETRY_AFTER[slug] = monotonic() + 30
+                return False
+        return True
+
+
+def _estimated_pb_series(record, include_history):
     observations = sorted((date, values["pb"]) for date, values in record.get("estimates", {}).items() if values.get("pb"))
     if not observations:
         return {}, []
@@ -576,7 +742,8 @@ def _estimated_pb_series(record):
         index=pd.to_datetime([day for day, _ in observations]),
     )
     points = []
-    for end, value in series.items():
+    samples = series if include_history else series.iloc[-1:]
+    for end, value in samples.items():
         prior = series[(series.index < end) & (series.index >= end - pd.DateOffset(years=10))]
         if len(prior) >= 71:
             points.append([end.strftime("%Y-%m-%d"), round(float((prior < value).mean() * 100), 1)])
@@ -591,13 +758,18 @@ def _weekly_points(values):
     return list(weeks.values())
 
 
-def _weekly_valuation_percentiles(values):
+def _weekly_valuation_percentiles(values, include_history=True):
     dates = [pd.Timestamp(day) for day, _ in values]
     ratios = [value for _, value in values]
     points = []
     minimum = MIN_HISTORY_WEEKS
     window = pd.DateOffset(years=10)
-    for i in range(minimum, len(values)):
+    if include_history:
+        positions = range(minimum, len(values))
+    else:
+        latest = next((index for index in reversed(range(len(values))) if ratios[index] is not None), -1)
+        positions = (latest,) if latest >= minimum else ()
+    for i in positions:
         start = bisect_left(dates, dates[i] - window)
         prior = [ratio for ratio in ratios[start:i] if ratio is not None]
         day, value = values[i]
@@ -646,7 +818,8 @@ def _apply_danjuan(entry, record, symbol, include_history):
     pb_legacy = record.get("pb_api", {})
     if observations:
         latest = observations[max(observations)]
-        entry.update(roe=latest.get("roe"), roeDate=latest["date"])
+        if latest.get("roe") is not None:
+            entry.update(roe=latest["roe"], roeDate=latest["date"], roeSource="danjuan")
     for metric in ("pe", "pb"):
         same_source = {}
         if metric == "pb":
@@ -685,6 +858,40 @@ def _apply_danjuan(entry, record, symbol, include_history):
         entry["snapshotSymbol"] = symbol
 
 
+def _apply_valuation_fallback(entry, record, include_history):
+    if entry.get("pbPct") is not None and entry.get("roe") is not None:
+        return
+    balanced = record.get("balancedRows", {})
+    supplement = record.get("balancedSupplement", {})
+    pb_rows = {**record.get("balancedPbHistory", {}), **balanced.get("pb", {}), **supplement.get("pb", {})}
+    jiucai = record.get("jiucai", {})
+    if entry.get("pbPct") is None:
+        current_day = entry.get("pbDate") or ""
+        if pb_rows and max(pb_rows) >= current_day:
+            values = _weekly_points(pb_rows)
+            history = _weekly_valuation_percentiles(values, include_history)
+            pb = _metric_entry("pb", "balanced", values, history, include_history)
+            if pb["pbPct"] is not None:
+                entry.update(pb, pbCoverage=None)
+                cutoff = (pd.Timestamp(pb["pbDate"]) - pd.DateOffset(years=10)).date().isoformat()
+                entry["pbPctStart"] = next(day for day, _ in values if day >= cutoff)
+        if (entry.get("pbPct") is None and jiucai.get("pbPct") is not None
+                and jiucai["date"] >= current_day):
+            entry.update(pb=jiucai["pb"], pbPct=jiucai["pbPct"], pbDate=jiucai["date"],
+                         pbSource="jiucai", pbCoverage=None, pbPctStart=jiucai.get("pbStart"))
+
+    if entry.get("roe") is None:
+        if jiucai.get("roe") is not None:
+            entry.update(roe=jiucai["roe"], roeDate=jiucai["date"], roeSource="jiucai")
+        elif pb_rows:
+            day = max(pb_rows)
+            if pe := supplement.get("pe", {}).get(day) or balanced.get("pe", {}).get(day):
+                entry.update(roe=round(100 * pb_rows[day] / pe, 6), roeDate=day, roeSource="balanced-implied")
+        if entry.get("roe") is None and (factsheet := record.get("csiFactsheetRoe")):
+            entry.update(roe=factsheet["roe"], roeDate=factsheet["date"], roeSource="csi-factsheet-implied",
+                         roeSourceUrl=factsheet["url"])
+
+
 def _hk_entry(slug, record, include_history):
     spec = HK_INDICES[slug]
     closes = record.get("closes", {})
@@ -704,12 +911,13 @@ def _hk_entry(slug, record, include_history):
                     if day in closes or day < close_start or day > close_latest}
         if rows:
             values = _weekly_points(rows)
-            history = _weekly_valuation_percentiles(values)
+            history = _weekly_valuation_percentiles(values, include_history)
         else:
             values, history = [], []
         entry.update(_metric_entry(metric, source, values, history, include_history))
     entry.update(_market_summary(closes))
     _apply_danjuan(entry, record, spec.get("snapshot"), include_history)
+    _apply_valuation_fallback(entry, record, include_history)
     pe_date = entry["peDate"]
     close_date = pe_date if pe_date in closes else close_latest
     entry.update(close=closes.get(close_date), closeDate=close_date)
@@ -723,8 +931,18 @@ def _hk_entry(slug, record, include_history):
     return entry
 
 
-def index_valuation_data(slug=None):
-    raw = load_index_valuations(slug)
+def index_valuation_data(slug=None, *, refresh_in_background=False):
+    refreshing = False
+    if refresh_in_background:
+        cached, version = _read_valuation_cache()
+        slot = _valuation_slot(datetime.now(MARKET_TZ))
+        needs = _refresh_needs(cached, version, slot, slug)
+        if version != CACHE_VERSION or any(needs):
+            refreshing = _schedule_valuation_refresh(slug)
+        raw = cached["records"]
+    else:
+        raw = load_index_valuations(slug)
+    include_history = slug is not None
     entries = []
     for key, (code, name, category) in INDICES.items():
         if slug is not None and key != slug:
@@ -750,7 +968,7 @@ def index_valuation_data(slug=None):
         pe = record.get("official", {})
         date = pe.get("date")
         pe_pct = pe.get("pe_pct", [])
-        pb, pb_points = _estimated_pb_series(record)
+        pb, pb_points = _estimated_pb_series(record, include_history)
         entry = {
             **index,
             "peDate": date, "close": pe.get("close"), "closeDate": date,
@@ -770,11 +988,12 @@ def index_valuation_data(slug=None):
                 entry["peHistorySource"] = "csi"
         for metric, rows in record.get("balancedRows", {}).items():
             values = _weekly_points(rows)
-            history = _weekly_valuation_percentiles(values)
+            history = _weekly_valuation_percentiles(values, include_history)
             entry.update(_metric_entry(metric, "balanced", values, history, slug is not None))
             if metric == "pe" and slug is not None and values:
                 entry["start"] = values[0][0]
         _apply_danjuan(entry, record, _danjuan_symbol(key, code), slug is not None)
+        _apply_valuation_fallback(entry, record, include_history)
         if code in CNI_CODES:
             closes = record.get("cniCloses", {})
             if closes:
@@ -794,7 +1013,10 @@ def index_valuation_data(slug=None):
         if code in CNI_CODES and slug is not None:
             entry.update(cniSource=CNI_DETAIL_URL + code, closeHistory=_weekly_points(closes))
         entries.append(entry)
-    return {"indices": entries}
+    payload = {"indices": entries}
+    if refresh_in_background:
+        payload["refreshing"] = refreshing
+    return payload
 
 
 if __name__ == "__main__":

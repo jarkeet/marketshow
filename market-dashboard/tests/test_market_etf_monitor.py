@@ -16,7 +16,7 @@ from market_etf_profiles import SESSION_ENDS
 
 import market_etf_monitor as monitor
 from market_etf_history import HistoryBackfill, dated_bars, sina_history
-from market_etf_rating import sustained_periods
+from market_etf_rating import intervention_signal, sustained_periods
 from market_etf_signal import action_signal, peer_medians
 
 
@@ -367,6 +367,21 @@ class EtfMonitorTests(unittest.TestCase):
         self.assertEqual([(row["start"], row["end"]) for row in periods], [(680, 690), (780, 790), (805, 815)])
         self.assertEqual((periods[0]["amount"], periods[0]["multiple"], periods[0]["peakMultiple"]),
                          (50, 2, 2.5))
+
+    def test_clear_events_include_each_synchronized_run_and_the_tail_spike(self):
+        windows = [{"end": end, "amount": 100, "multiple": multiple, "fundCount": 4,
+                    "groups": groups, "codes": ["159915"]}
+                   for end, multiple, groups in ((660, 2.3, 2), (665, 3.6, 5), (670, 2.1, 1),
+                                                 (680, 2.2, 2), (685, 2.1, 2), (795, 2.4, 2))]
+        spike = {"end": 880, "code": "512100", "amount": 380_000_000, "excess": 320_000_000, "multiple": 6.33}
+        result = intervention_signal(windows, [spike], "ordinary")
+        self.assertEqual((result["basis"], result["end"]), ("tail_spike", 880))
+        self.assertEqual([(event["basis"], event["start"], event["end"], event["code"]) for event in result["events"]],
+                         [("tail_spike", 875, 880, "512100"), ("synchronized", 655, 665, "159915"),
+                          ("synchronized", 675, 685, "159915")])
+        self.assertEqual((result["events"][1]["amount"], result["events"][1]["multiple"]), (200, 3.6))
+        synchronized = intervention_signal(windows, [], "ordinary")
+        self.assertEqual((synchronized["end"], synchronized["minutes"]), (685, 10))
 
     def test_direction_snapshot_keeps_freshness_and_turnover_coverage_checks(self):
         day = "2026-11-27"

@@ -118,11 +118,35 @@ function methodology(csiSource, scope = "mainland") {
     <summary>估值口径与数据来源</summary>
     ${scope === "hongKong" ? "" : mainland}
     ${scope === "mainland" ? "" : hongKong}
+    <p class="iv-note">PB 缺失分位时可采用<a href="https://xushilu.com/valuation">Balanced Portfolio 的平安估值历史</a>。每周取最后一个有效估值，分位为过去最多 10 年中严格低于当期的周样本比例，至少需要 52 个此前有效周样本。也可直接采用<a href="https://www.jiucaishuo.com/indicators?tab=index">韭圈儿</a>发布的同日 PB 和历史分位。</p>
+    <p class="iv-note">ROE 优先采用雪球基金、其次为韭圈儿发布的原值。两者均缺时，用同一指数、同一数据源及日期的 PB ÷ 滚动 PE × 100% 估算隐含 ROE，表中标注「平安估算」或「中证月报估算」和数据日。</p>
     <p class="iv-note">PE 温度按分位划分。0% 至 10% 为极冷，10% 至 30% 为偏冷，30% 至 70% 为中性，70% 至 90% 为偏热，90% 及以上为极热。历史分位仅描述估值位置。</p>
   </details>`;
 }
 
-const valuationSources = {danjuan:"雪球基金", csi:"中证指数", balanced:"平安数据", estimate:"月末估算"};
+const valuationSources = {danjuan:"雪球基金", csi:"中证指数", balanced:"平安数据", jiucai:"韭圈儿", estimate:"月末估算"};
+const metricSources = {danjuan:"雪球基金历史分位", csi:"中证指数估值分位", balanced:"平安数据周样本分位",
+  jiucai:"韭圈儿发布的历史分位", estimate:"同口径月末样本分位"};
+const roeSources = {
+  danjuan:["雪球基金", "估值快照发布的 ROE 原值"],
+  jiucai:["韭圈儿", "估值快照发布的 ROE 原值"],
+  "balanced-implied":["平安估算", "隐含 ROE = 同一指数同日的平安 PB ÷ PE-TTM × 100%"],
+  "csi-factsheet-implied":["中证月报估算", "隐含 ROE = 同一份中证指数月报的市净率 ÷ 滚动市盈率 × 100%"],
+};
+
+function pbPercentileNote(index) {
+  if (index.pbPct == null) return index.pb == null ? "暂无可核验的 PB" : "暂无可核验的同口径历史分位";
+  const source = metricSources[index.pbSource] || "历史分位";
+  const span = index.pbPctStart ? ` · 样本自 ${index.pbPctStart} 起` : "";
+  return `${source} · ${index.pbDate}${span}`;
+}
+
+function roeLabel(index) {
+  if (index.roe == null) return "";
+  const [name, method] = roeSources[index.roeSource || "danjuan"];
+  const source = index.roeSourceUrl ? `<a href="${index.roeSourceUrl}">${name}</a>` : name;
+  return `<span title="${name} · ${index.roeDate} · ${method}">${number(index.roe, 2)}%</span> <small>${source} · ${index.roeDate}</small>`;
+}
 
 const marketSources = {
   tencent:"腾讯财经", eastmoney:"东方财富", "csi-close":"中证指数收盘", "cni-close":"国证指数收盘"
@@ -143,18 +167,24 @@ function marketAmount(value, currency) {
   return number(value / (large ? 1e8 : 1e4)) + (large ? "亿" : "万") + (currency === "HKD" ? "港元" : "");
 }
 
-function marketCells(index) {
+function priceCells(index) {
   const date = index.quoteDate || index.priceDate;
   const time = index.quoteTime?.slice(0, 5) || "收盘";
   const name = marketSources[index.quoteSource || index.closeSource] || "指数收盘";
   const quoteTitle = date ? ` title="${name} · ${date} ${time}"` : "";
-  const flowTitle = index.flowDate ? ` title="东方财富 · ${index.flowDate} · 大单与超大单净额"` : "";
   return `
     <td class="iv-market-price"${quoteTitle}>
       <span class="iv-return iv-return-${direction(index.changePct)}">${number(index.latestPrice, index.priceOnly ? 3 : 2)}</span>
       ${date ? `<small><time datetime="${date}">${date.slice(5)} ${time}</time></small>` : ""}
     </td>
-    <td${quoteTitle}>${signedPercent(index.changePct, true)}</td>
+    <td${quoteTitle}>${signedPercent(index.changePct, true)}</td>`;
+}
+
+function tradingActivityCells(index) {
+  const date = index.quoteDate || index.priceDate;
+  const name = marketSources[index.quoteSource || index.closeSource] || "指数收盘";
+  const flowTitle = index.flowDate ? ` title="东方财富 · ${index.flowDate} · 大单与超大单净额"` : "";
+  return `
     <td${flowTitle}><span class="iv-return iv-return-${direction(index.mainFlow)}">${marketAmount(index.mainFlow)}</span>
       ${index.flowDate && index.flowDate !== date ? `<small>${index.flowDate.slice(5)}</small>` : ""}</td>
     <td title="${marketSources[index.amountSource] || name}${date ? " · " + date : ""}">${marketAmount(index.amount, index.currency)}</td>
@@ -202,13 +232,13 @@ function drawSparklines(tableBody, indices) {
   });
 }
 
-function renderList(indices) {
-  const baseIndices = indices;
+function renderList(baseIndices) {
+  let indices = baseIndices;
   const columns = [
-    [["latestPrice", "最新价"]], [["changePct", "涨跌幅"]], [["mainFlow", "主力净流入"]],
-    [["amount", "成交额"]], [["turnoverRate", "换手率"]], [["returnYtd", "今年以来"]], [["pePct", "估值水平"]], [["pe", "PE-TTM"], ["pePct", "分位", "PE 分位"]],
+    [["latestPrice", "最新价"]], [["changePct", "涨跌幅"]], [["returnYtd", "今年以来"]], [["pePct", "估值水平"]], [["pe", "PE-TTM"], ["pePct", "分位", "PE 分位"]],
     [["pb", "PB"], ["pbPct", "分位", "PB 分位"]], [["roe", "ROE"]],
     [["return1w", "近1周"]], [["return1m", "近1月"]], [["return3m", "近3月"]], [["return1y", "近1年"]],
+    [["mainFlow", "主力净流入"]], [["amount", "成交额"]], [["turnoverRate", "换手率"]],
     [["peDate", "估值来源", "估值数据日"]]
   ];
   const categories = ["全部", "宽基", "行业", "港股", "风格"];
@@ -218,7 +248,7 @@ function renderList(indices) {
   const categoryNames = {"行业":"行业主题", "风格":"风格策略"};
   const label = category => categoryNames[category] || category;
   const sortHeader = ([key, name, description]) => `<button type="button" data-sort="${key}" aria-label="按${description || name}排序">${name}<span aria-hidden="true">↕</span></button>`;
-  const metricCell = (index, key) => `<td class="iv-table-metric">
+  const metricCell = (index, key) => `<td class="iv-table-metric"${key === "pb" ? ` title="${pbPercentileNote(index)}"` : ""}>
     <div class="iv-multiple">${number(index[key])}</div>
     <div class="iv-table-rank">${rank(index[key + "Pct"])}</div></td>`;
   const sourceLine = (source, day) => source && day
@@ -278,15 +308,16 @@ function renderList(indices) {
         ${index.trend?.length > 1 ? `<canvas data-trend="${index.slug}" class="iv-sparkline"
           role="img" aria-label="${index.name}近1月收盘走势图，数据截至 ${index.priceDate}"></canvas>` : "—"}
       </td>
-      ${marketCells(index)}
+      ${priceCells(index)}
       <td>${signedPercent(index.returnYtd)}</td>
       <td>${badge(index.pePct)}</td>
       ${metricCell(index, "pe")}${metricCell(index, "pb")}
-      <td>${index.roe == null ? '<span class="iv-empty">—</span>' : `<span title="雪球基金 · ${index.roeDate}">${number(index.roe, 2)}%</span>`}</td>
+      <td>${roeLabel(index) || '<span class="iv-empty">—</span>'}</td>
       <td>${signedPercent(index.return1w)}</td>
       <td>${signedPercent(index.return1m)}</td>
       <td>${signedPercent(index.return3m)}</td>
       <td>${signedPercent(index.return1y)}</td>
+      ${tradingActivityCells(index)}
       <td class="iv-table-source">${sourceLine(index.peSource, index.peDate)}
         ${index.pbDate && (index.pbSource !== index.peSource || index.pbDate !== index.peDate)
           ? `<small>PB ${sourceLine(index.pbSource, index.pbDate)}</small>` : ""}
@@ -323,6 +354,18 @@ function renderList(indices) {
   rows();
   new ResizeObserver(() => drawSparklines(tableBody, visible)).observe(tableBody);
 
+  let quotes = {}, flows = {};
+  function updateRows() {
+    indices = baseIndices.map(index => {
+      const quote = quotes[index.slug];
+      const current = quote && (!index.priceDate || quote.quoteDate >= index.priceDate);
+      const flow = flows[index.slug];
+      const sameOrNewerDay = flow && flow.flowDate >= ((current ? quote.quoteDate : index.priceDate) || "");
+      return {...index, ...(current ? quote : {}), ...(sameOrNewerDay ? flow : {})};
+    });
+    rows();
+  }
+
   let previousMarket = "";
   async function refreshMarket() {
     let delay = 20_000;
@@ -330,19 +373,13 @@ function renderList(indices) {
       try {
         const response = await fetch("/api/index-market");
         if (!response.ok) throw new Error("Index market data is unavailable");
-        const {quotes, flows, updating} = await response.json();
-        delay = updating ? 5_000 : delay;
-        const snapshot = JSON.stringify([quotes, flows]);
+        const market = await response.json();
+        delay = market.updating ? 5_000 : delay;
+        const snapshot = JSON.stringify([market.quotes, market.flows]);
         if (snapshot !== previousMarket) {
           previousMarket = snapshot;
-          indices = baseIndices.map(index => {
-            const quote = quotes[index.slug];
-            const current = quote && (!index.priceDate || quote.quoteDate >= index.priceDate);
-            const flow = flows[index.slug];
-            const sameOrNewerDay = flow && flow.flowDate >= ((current ? quote.quoteDate : index.priceDate) || "");
-            return {...index, ...(current ? quote : {}), ...(sameOrNewerDay ? flow : {})};
-          });
-          rows();
+          ({quotes, flows} = market);
+          updateRows();
         }
       } catch {
         // The price and returns already rendered from verified closing data remain available.
@@ -351,14 +388,16 @@ function renderList(indices) {
     window.setTimeout(refreshMarket, delay);
   }
   refreshMarket();
+  return nextIndices => {
+    baseIndices = nextIndices;
+    updateRows();
+  };
 }
 
 const metrics = [
   {key:"pe", label:"PE", name:"市盈率", color:"#f96c24"},
   {key:"pb", label:"PB", name:"市净率", color:"#2f7cf6"}
 ];
-
-const metricSources = {danjuan:"雪球基金历史分位", csi:"中证指数估值分位", balanced:"平安数据周样本分位"};
 
 function yearsSelectHtml(defaultVal = "5") {
   const opts = [];
@@ -370,6 +409,11 @@ function yearsSelectHtml(defaultVal = "5") {
 }
 
 function renderDetail(index) {
+  const years = root.querySelector("#iv-years-select")?.value || "5";
+  const activeMode = root.querySelector('[data-mode][aria-pressed="true"]')?.dataset.mode;
+  const visibility = new Map([...root.querySelectorAll("[data-line]")].map(input => [input.dataset.line, input.checked]));
+  const holdings = root.querySelector("#iv-holdings");
+  const guideOpen = root.querySelector(".iv-guide")?.open;
   if (index.priceOnly) {
     document.title = `${index.name} ETF 行情 · 市场先生`;
     root.innerHTML = `
@@ -381,7 +425,7 @@ function renderDetail(index) {
       <section class="iv-panel iv-chart">
         <div class="iv-chart-head">
           <h2 id="chart-heading">ETF 收盘价走势</h2>
-          ${yearsSelectHtml("5")}
+          ${yearsSelectHtml(years)}
         </div>
         <div class="iv-chart-legend"></div>
         <div class="iv-plot">
@@ -391,8 +435,7 @@ function renderDetail(index) {
         <p class="iv-note" id="chart-sample"></p>
         <p class="iv-note">收盘价为腾讯财经的 ETF 场内价格，按周取样。</p>
       </section>`;
-    chart(index);
-    return;
+    return chart(index, undefined, visibility);
   }
   const hongKong = index.market === "HK";
   const notes = [];
@@ -436,7 +479,8 @@ function renderDetail(index) {
   document.title = `${index.name}估值 · 市场先生`;
   const hasPeValues = index.peValues?.some(([, value]) => value != null);
   const hasPbValues = index.pbValues?.some(([, value]) => value != null);
-  const defaultMode = hasPeValues ? "peValue" : (hasPbValues ? "pbValue" : (index.referencePe ? "referencePe" : "peValue"));
+  const availableModes = [hasPeValues && "peValue", hasPbValues && "pbValue", index.referencePe && "referencePe"];
+  const defaultMode = activeMode && availableModes.includes(activeMode) ? activeMode : availableModes.find(Boolean) || "peValue";
   const defaultHeading = defaultMode === "peValue" ? "PE-TTM 走势" :
     (defaultMode === "pbValue" ? "PB 走势" : `${valuationSources[index.referencePe.source]} PE 参考走势`);
   root.innerHTML = `
@@ -445,15 +489,16 @@ function renderDetail(index) {
       <div><h1>${index.name}估值</h1>
         <p>${codeLabel} · ${index.category} · PE 数据日 ${index.peDate || "—"}
         · 收盘点位 ${number(index.close)}${index.closeDate && index.closeDate !== index.peDate ? `（${index.closeDate}）` : ""}</p>
-        ${index.benchmark ? `<p>${index.benchmark}</p>` : ""}</div>
+        ${index.benchmark ? `<p>${index.benchmark}</p>` : ""}
+        ${index.roe == null ? "" : `<p>ROE ${roeLabel(index)}</p>`}</div>
     </div>
     <div class="iv-cards">
       ${metrics.map(({key, label, name, color}) => `<article class="iv-panel iv-card" style="--iv-series:${color}">
         <h2>${label} · ${name}</h2>
         <div class="iv-metric"><span><strong>${number(index[key])}</strong>${index[key] == null ? "" : " 倍"}</span>
           ${levelBadge(index[key + "Pct"])}</div>
-        <p class="iv-meta">${index[key] == null ? "暂无数据" : index[key + "Pct"] == null ? "历史分位样本不足" :
-          metricSources[index[key + "Source"]] || "可用历史分位"}</p>
+        <p class="iv-meta">${key === "pb" ? pbPercentileNote(index) : index[key] == null ? "暂无数据" : index[key + "Pct"] == null
+          ? "历史分位样本不足" : metricSources[index[key + "Source"]] || "可用历史分位"}</p>
         ${index[key + "Pct"] == null ? "" : rank(index[key + "Pct"])}
         <p class="iv-meta">${valuationSources[index[key + "Source"]] || "数据日"} · ${index[key + "Date"] || "—"}
         ${index[key + "Coverage"] == null ? "" : ` · 月末估算 · 权重覆盖 ${percent(index[key + "Coverage"])}`}</p>
@@ -468,7 +513,7 @@ function renderDetail(index) {
           ${index.referencePe ? `<button type="button" data-mode="referencePe" aria-pressed="${defaultMode === "referencePe"}">${valuationSources[index.referencePe.source]} PE 参考</button>` : ""}
         </div>
         <div class="iv-mode" role="group" aria-label="时间范围">
-          ${yearsSelectHtml("5")}
+          ${yearsSelectHtml(years)}
         </div>
       </div>
       <div class="iv-chart-summary" id="chart-summary"></div>
@@ -492,8 +537,10 @@ function renderDetail(index) {
       <div id="iv-holdings-body" class="iv-holdings-status">正在拉取成分股权重与实时行情估值…</div>
     </section>
     ${methodology(index.csiSource, hongKong ? "hongKong" : "mainland")}`;
-  chart(index, defaultMode);
-  loadHoldings(index);
+  root.querySelector(".iv-guide").open = Boolean(guideOpen);
+  if (holdings) root.querySelector("#iv-holdings").replaceWith(holdings);
+  else loadHoldings(index);
+  return chart(index, defaultMode, visibility);
 }
 
 function loadHoldings(index) {
@@ -650,13 +697,14 @@ function loadHoldings(index) {
     });
 }
 
-function chart(index, initialMode) {
+function chart(index, initialMode, visibility) {
   const canvas = root.querySelector("canvas");
   const context = canvas.getContext("2d");
   const tooltip = root.querySelector(".iv-tooltip");
   const legend = root.querySelector(".iv-chart-legend");
   const summaryEl = root.querySelector("#chart-summary");
   const sample = root.querySelector("#chart-sample");
+  const yearsSelect = root.querySelector("#iv-years-select");
   const hongKong = index.market === "HK";
   const priceOnly = index.priceOnly;
   const price = {
@@ -684,11 +732,15 @@ function chart(index, initialMode) {
   const allDates = [...valueLines.map(line => line.points), index.closeHistory].flatMap(points => points.map(([d]) => d));
   const latest = allDates.sort().at(-1);
   let mode = priceOnly ? "close" : (initialMode || "peValue");
-  let years = "5";
+  let years = yearsSelect.value;
   const rangeLabel = () => years === "all" ? "全部" : `近 ${years} 年`;
   let selected = null;
   let view = null;
   const hidden = new Set(hongKong || priceOnly ? [] : ["close"]);
+  for (const [key, shown] of visibility) {
+    if (shown) hidden.delete(key);
+    else hidden.add(key);
+  }
   const options = () => priceOnly ? [price] :
     [...valueLines.filter(line => line.key === mode), price];
 
@@ -1056,7 +1108,6 @@ function chart(index, initialMode) {
       draw();
     });
   });
-  const yearsSelect = root.querySelector("#iv-years-select");
   if (yearsSelect) {
     yearsSelect.addEventListener("change", () => {
       years = yearsSelect.value;
@@ -1066,23 +1117,53 @@ function chart(index, initialMode) {
   }
   buildLegend();
   draw();
-  new ResizeObserver(draw).observe(canvas);
+  const observer = new ResizeObserver(draw);
+  observer.observe(canvas);
+  return observer;
 }
 
-async function load() {
-  try {
-    const endpoint = route ? `/api/index-valuations/${route[1]}` : "/api/index-valuations";
-    const response = await fetch(endpoint);
-    if (!response.ok) throw new Error("Valuation data unavailable");
-    const {indices} = await response.json();
-    if (route) renderDetail(indices[0]);
-    else renderList(indices);
-  } catch (error) {
-    console.error(error);
-    root.innerHTML = '<p class="iv-message" role="status">指数估值暂时无法读取。<a href="/indices/">返回估值列表</a></p>';
-  } finally {
-    root.removeAttribute("aria-busy");
+function load() {
+  const endpoint = route ? `/api/index-valuations/${route[1]}` : "/api/index-valuations";
+  const status = document.createElement("p");
+  status.className = "iv-note";
+  status.setAttribute("role", "status");
+  let shown;
+  let updateList;
+  let chartObserver;
+
+  async function read() {
+    try {
+      const response = await fetch(endpoint, {signal:AbortSignal.timeout(30_000)});
+      if (!response.ok) throw new Error("Valuation data unavailable");
+      const {indices, refreshing} = await response.json();
+      const snapshot = JSON.stringify(indices);
+      if (snapshot !== shown) {
+        if (route) {
+          chartObserver?.disconnect();
+          chartObserver = renderDetail(indices[0]);
+        } else if (updateList) updateList(indices);
+        else updateList = renderList(indices);
+        shown = snapshot;
+      }
+      const hasData = indices.some(index => index.pe != null || index.pb != null || index.latestPrice != null || index.close != null);
+      status.textContent = refreshing ? (hasData ? "显示最近一次估值快照，正在后台更新。" : "正在下载首批估值数据。")
+        : hasData ? "" : "暂无可用的估值快照，请稍后刷新。";
+      status.hidden = !status.textContent;
+      if (!status.isConnected) root.querySelector(".iv-heading").after(status);
+      if (refreshing) window.setTimeout(read, 3_000);
+    } catch (error) {
+      console.error(error);
+      if (shown) {
+        status.hidden = false;
+        status.textContent = "估值更新暂时不可用，请稍后刷新。";
+      } else {
+        root.innerHTML = '<p class="iv-message" role="status">指数估值暂时无法读取。<a href="/indices/">返回估值列表</a></p>';
+      }
+    } finally {
+      root.removeAttribute("aria-busy");
+    }
   }
+  read();
 }
 
 load();

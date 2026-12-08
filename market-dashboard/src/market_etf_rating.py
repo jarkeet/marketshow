@@ -12,15 +12,25 @@ TAIL_START = 870
 
 
 def intervention_signal(windows, tail_spikes, volume_level):
-    if tail_spikes:
-        spike = max(tail_spikes, key=lambda row: row["excess"])
-        return {"level": "clear", "basis": "tail_spike", **spike}
     synchronized = [w for w in windows if w["multiple"] >= VOLUME_ALERT
                     and w["fundCount"] >= SYNC_MINIMUM and w["groups"] >= 2]
+    events = [{"basis": "tail_spike", "start": spike["end"] - 5, **spike} for spike in tail_spikes]
+    for run in consecutive(synchronized):
+        if len(run) < 2:
+            continue
+        peak = max(run, key=lambda window: (window["multiple"], window["amount"]))
+        events.append({"basis": "synchronized", "start": run[0]["end"] - 5, "end": run[-1]["end"],
+                       "code": peak["codes"][0], "multiple": round(peak["multiple"], 2),
+                       "amount": sum(window["amount"] for window in run)})
+    if tail_spikes:
+        spike = max(tail_spikes, key=lambda row: row["excess"])
+        return {"level": "clear", "basis": "tail_spike", "events": events, **spike}
+    if events:
+        longest = max(events, key=lambda event: (event["end"] - event["start"], event["end"]))
+        return {"level": "clear", "basis": "synchronized", "end": longest["end"],
+                "minutes": longest["end"] - longest["start"], "events": events}
     if synchronized:
-        longest = max(map(len, consecutive(synchronized)))
-        return {"level": "clear" if longest >= 2 else "slight", "basis": "synchronized",
-                "end": synchronized[-1]["end"], "minutes": longest * 5}
+        return {"level": "slight", "basis": "synchronized", "end": synchronized[-1]["end"], "minutes": 5}
     if volume_level != "ordinary" or any(w["multiple"] >= VOLUME_ALERT for w in windows):
         return {"level": "uncertain", "basis": "volume_only"}
     return {"level": "none", "basis": "no_trigger"}

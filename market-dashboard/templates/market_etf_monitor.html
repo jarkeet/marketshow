@@ -71,6 +71,14 @@
         </div>
         <div class="etf-chart">
           <canvas id="etf-chart" role="img" aria-label="ETF 分钟成交额和价格走势"></canvas>
+          <div class="etf-chart-cursor" id="etf-chart-cursor" aria-hidden="true" hidden></div>
+          <div class="etf-chart-tooltip" id="etf-chart-tooltip" hidden>
+            <strong id="etf-chart-tooltip-time"></strong>
+            <dl>
+              <dt>成交额</dt><dd id="etf-chart-tooltip-amount"></dd>
+              <dt>价格</dt><dd id="etf-chart-tooltip-price"></dd>
+            </dl>
+          </div>
           <p id="etf-chart-empty">等待分钟数据</p>
         </div>
         <p class="etf-chart-meta" id="etf-chart-meta"></p>
@@ -197,11 +205,13 @@
       </details>
       <details class="etf-method" id="etf-action-rules">
         <summary>疑似国家队动作 · 四档判定规则</summary>
-        <p><strong>动作明显</strong>　满足任一条件即可。① 主池连续两个或更多 5 分钟窗口跨指数同步放量。② 在 14:30–14:55 的任一完整 5 分钟窗口，单只主池 ETF 成交额达到历史同期中位数的 5 倍，比中位数多出至少 1 亿元，且超过历史同期第 95 百分位。尾盘条件可独立触发。</p>
+        <p><strong>动作明显</strong>　满足任一条件即可。</p>
+        <p>① 主池连续至少两个 5 分钟窗口跨指数同步放量。每个窗口的主池总成交额须达到历史同期中位数的 2 倍，且至少 4 只主池 ETF 各自达到历史同期中位数的 2 倍和产品金额门槛。这些达标 ETF 须覆盖至少 2 个指数。</p>
+        <p>② 在 14:30–14:55 的任一完整 5 分钟窗口，单只主池 ETF 成交额达到历史同期中位数的 5 倍，比中位数多出至少 1 亿元，且超过历史同期第 95 百分位。</p>
         <p><strong>略有动作</strong>　出现跨指数同步放量，但没有连续两窗达标；或模型识别到连续至少 15 分钟温和放量走弱，同窗内外盘也偏卖。</p>
         <p><strong>看不清</strong>　出现主池放量，但现有证据仍不足以触发上述两档。可比行情或历史样本不足时也显示此档。</p>
         <p><strong>无动作</strong>　可比样本充足，已覆盖时段内未触发上述异动条件。</p>
-        <p>跨指数同步放量指同一窗口内，主池总成交额达到历史同期中位数的 2 倍，且至少 4 只 ETF 各自达到同期中位数的 2 倍及产品金额门槛，合计覆盖至少 2 个指数。买卖方向另行判断，资金身份需用公开披露核验。</p>
+        <p>买卖方向另行判断，资金身份需用公开披露核验。</p>
       </details>
     </section>
   </main>
