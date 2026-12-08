@@ -27,6 +27,8 @@ from market_etf_monitor import DB_PATH as ETF_DB_PATH
 from market_etf_monitor import dashboard_data as etf_dashboard_data
 from market_etf_monitor import evidence_data, replay_data, start_collector
 from market_financial_tracker import build_financial_tracker_payload, save_financial_override
+from market_gurutrack_holdings import SLUGS as HOLDINGS_MANAGERS, GuruTrackUnavailable
+from market_gurutrack_holdings import detail as holdings_detail, overview as holdings_overview
 
 
 SITE_ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +40,8 @@ SITE_ASSETS = {
     "/assets/etf-evidence.js": "text/javascript; charset=utf-8",
     "/assets/etf-monitor.css": "text/css; charset=utf-8",
     "/assets/financial-tracker.js": "text/javascript; charset=utf-8",
+    "/assets/investor-holdings.js": "text/javascript; charset=utf-8",
+    "/assets/investor-holdings.css": "text/css; charset=utf-8",
     "/assets/market-show-logo.png": "image/png",
 }
 
@@ -71,6 +75,7 @@ def site_navigation(active):
         + _nav_link("indices", "/indices/", "指数估值")
         + _nav_link("etf-monitor", "/etf-monitor/", "汪汪队ETF买盘")
         + _nav_link("financial-tracker", "/financial-tracker/", "财报跟踪")
+        + _nav_link("investor-holdings", "/investor-holdings/", "投资人持仓")
     )
     dropdown_script = (
         "<script>(function(){if(window.__marketNavBound)return;window.__marketNavBound=true;"
@@ -1065,6 +1070,30 @@ class WatchlistHandler(BaseHTTPRequestHandler):
             return
         if path in SITE_ASSETS:
             self._send_body((SITE_ROOT / path.lstrip("/")).read_bytes(), SITE_ASSETS[path])
+            return
+        holdings_route = re.fullmatch(r"(/api)?/investor-holdings(?:/([a-z0-9-]+))?/?", path)
+        if holdings_route:
+            api, manager = holdings_route.groups()
+            if manager and manager not in HOLDINGS_MANAGERS:
+                self.send_error(404, "Unknown holdings manager")
+                return
+            if not api:
+                page = (TEMPLATE_DIR / "market_investor_holdings.html").read_text(encoding="utf-8")
+                self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("investor-holdings")).encode("utf-8"))
+                return
+            period = parse_qs(parsed.query).get("period", [None])[0]
+            try:
+                payload = holdings_detail(manager, period) if manager else holdings_overview()
+            except KeyError:
+                self._send_json({"error": "该报告期尚未收录"}, 404)
+            except GuruTrackUnavailable as error:
+                self.log_message("GuruTrack holdings: %s", error)
+                self._send_json({"error": "GuruTrack 暂未提供可读取的持仓明细"}, 502)
+            except (OSError, sqlite3.Error) as error:
+                self.log_message("Investor holdings: %s", error)
+                self._send_json({"error": "暂时无法读取持仓缓存"}, 503)
+            else:
+                self._send_json(payload)
             return
         if path in ("/etf-monitor", "/etf-monitor/"):
             page = (TEMPLATE_DIR / "market_etf_monitor.html").read_text(encoding="utf-8")
