@@ -1065,7 +1065,8 @@ def _fetch_a_share_segments(secucode: str) -> tuple[dict[str, list[dict[str, Any
     except Exception:
         return {}, {}
 
-    seg_by_date: dict[str, list[dict[str, Any]]] = {}
+    seg_prod: dict[str, list[dict[str, Any]]] = {}
+    seg_ind: dict[str, list[dict[str, Any]]] = {}
     reg_by_date: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
         d = str(r.get("REPORT_DATE") or "")[:10]
@@ -1082,9 +1083,20 @@ def _fetch_a_share_segments(secucode: str) -> tuple[dict[str, list[dict[str, Any
             "gross_margin": _round2(_num(r.get("GROSS_RPOFIT_RATIO")) * 100.0) if _num(r.get("GROSS_RPOFIT_RATIO")) is not None else None,
         }
         if mtype == "2":
-            seg_by_date.setdefault(d, []).append(rec)
+            seg_prod.setdefault(d, []).append(rec)
+        elif mtype == "1":
+            seg_ind.setdefault(d, []).append(rec)
         elif mtype == "3":
             reg_by_date.setdefault(d, []).append(rec)
+    seg_by_date: dict[str, list[dict[str, Any]]] = {}
+    for d in sorted(set(seg_prod.keys()) | set(seg_ind.keys())):
+        prod_pos = [x for x in seg_prod.get(d, []) if (x.get("revenue") or 0) > 0]
+        if len(prod_pos) >= 2:
+            seg_by_date[d] = seg_prod[d]
+        elif seg_ind.get(d):
+            seg_by_date[d] = seg_ind[d]
+        elif seg_prod.get(d):
+            seg_by_date[d] = seg_prod[d]
     return seg_by_date, reg_by_date
 
 
@@ -1330,10 +1342,12 @@ def _build_wrapup_sections(
 
     seg_rows = _build_breakdown_rows(seg_by_date, include_gp=True)
     if seg_rows:
-        sections.append({"group": "Segment", "group_cn": "分业务" + ("(单季)" if mode == "quarterly" else "(累计)"), "rows": seg_rows})
+        seg_suffix = "(中报/年报累计)" if market == "A" else ("(单季)" if mode == "quarterly" else "(累计)")
+        sections.append({"group": "Segment", "group_cn": "分业务" + seg_suffix, "rows": seg_rows})
     reg_rows = _build_breakdown_rows(reg_by_date, include_gp=False)
     if reg_rows:
-        sections.append({"group": "Region", "group_cn": "分地区" + ("(单季)" if mode == "quarterly" else "(累计)"), "rows": reg_rows})
+        reg_suffix = "(中报/年报累计)" if market == "A" else ("(单季)" if mode == "quarterly" else "(累计)")
+        sections.append({"group": "Region", "group_cn": "分地区" + reg_suffix, "rows": reg_rows})
 
     return {"columns": columns, "sections": sections}
 
@@ -1491,6 +1505,7 @@ def _build_sankey_series(
     currency: str,
     annual_seg_by_date: dict[str, list[dict[str, Any]]] | None = None,
     all_series: list[dict[str, Any]] | None = None,
+    report_tick_suffix: str = "",
 ) -> list[dict[str, Any]]:
     """构建近 3 年各报告期收支拆解（利润流转桑基图）序列（含各节点与分业务同比变化），按时间从早到晚排列。"""
     source_series = all_series if all_series else recent_periods
@@ -1590,19 +1605,27 @@ def _build_sankey_series(
                 }
             )
 
-        # 时间轴刻度统一使用简洁自然年季度（如 2026Q3），顶部标题保留完整报告期与财年标注
+        # 时间轴刻度标签：默认单季视图用 2026Q3；按一季报/中报/三季报/年报筛选时显示如 2024 三季报 / 2025 年报
         cal_lbl = p.get("cal_label") or f"{p['year']}Q{p['quarter']}"
         fiscal_lbl = p.get("fiscal_label") or ""
-        tick_label = cal_lbl
-        if mode == "quarterly":
-            header_label = f"自然年 {cal_lbl} · {fiscal_lbl}" if fiscal_lbl else cal_lbl
-        else:
-            lbl = str(p["label"])
-            m_cum = re.search(r"（([^）]+)）", lbl)
+        if report_tick_suffix:
             if fiscal_lbl:
+                tick_label = f"{cal_lbl} ({fiscal_lbl.split('·')[0]})"
                 header_label = f"自然年 {cal_lbl}止 · {fiscal_lbl}"
             else:
-                header_label = f"{p['year']} {m_cum.group(1)}" if m_cum else lbl
+                tick_label = f"{p['year']} {report_tick_suffix}"
+                header_label = tick_label
+        else:
+            tick_label = cal_lbl
+            if mode == "quarterly":
+                header_label = f"自然年 {cal_lbl} · {fiscal_lbl}" if fiscal_lbl else cal_lbl
+            else:
+                lbl = str(p["label"])
+                m_cum = re.search(r"（([^）]+)）", lbl)
+                if fiscal_lbl:
+                    header_label = f"自然年 {cal_lbl}止 · {fiscal_lbl}"
+                else:
+                    header_label = f"{p['year']} {m_cum.group(1)}" if m_cum else lbl
 
         out.append(
             {
@@ -1633,6 +1656,112 @@ def _build_sankey_series(
             }
         )
     return out
+
+
+def _build_sankey_views(
+    valid_quarters: list[dict[str, Any]],
+    valid_cumulatives: list[dict[str, Any]],
+    seg_by_date: dict[str, list[dict[str, Any]]],
+    annual_seg_by_date: dict[str, list[dict[str, Any]]],
+    currency: str,
+) -> dict[str, list[dict[str, Any]]]:
+    """构建桑基图顶栏 5 个视图序列：最新（单季 Q1~Q4 近 12 期）以及一季报/中报/三季报/年报（各近 3 年累计）。"""
+    # 识别财年结账月份（用于美股无明确中文标签的「累计季报」归类为中报 6M / 三季报 9M）
+    fy_months = [
+        int(p["report_date"][5:7])
+        for p in valid_cumulatives
+        if "年报" in str(p.get("label") or "") or "12M" in str(p.get("fiscal_label") or "") or "FY" in str(p.get("label") or "")
+    ]
+    fy_end_month = fy_months[-1] if fy_months else 12
+
+    def _cum_bucket(p: dict[str, Any]) -> str | None:
+        probe = f"{p.get('fiscal_label') or ''} {p.get('label') or ''}"
+        if "一季报" in probe or "3M" in probe:
+            return "q1"
+        if "中报" in probe or "6M" in probe or "半年" in probe:
+            return "h1"
+        if "三季报" in probe or "9M" in probe:
+            return "q3"
+        if "年报" in probe or "12M" in probe or "FY" in probe:
+            return "fy"
+        # 美股「累计季报」按距财年结账月的月差推算 3M / 6M / 9M / 12M
+        m = int(p["report_date"][5:7])
+        diff = (m - fy_end_month) % 12
+        if diff == 0:
+            return "fy"
+        if 2 <= diff <= 4:
+            return "q1"
+        if 5 <= diff <= 7:
+            return "h1"
+        if 8 <= diff <= 10:
+            return "q3"
+        return {1: "q1", 2: "h1", 3: "q3", 4: "fy"}.get(int(p.get("quarter") or 0))
+
+    buckets: dict[str, list[dict[str, Any]]] = {"q1": [], "h1": [], "q3": [], "fy": []}
+    for p in valid_cumulatives:
+        b = _cum_bucket(p)
+        if b:
+            buckets[b].append(p)
+
+    # 美股部分标的累计表不含 3M 一季报（因单季 Q1 即累计一季报），自动用财年 Q1 单季补齐「一季报」
+    if not buckets["q1"] and valid_quarters:
+        for qp in valid_quarters:
+            fl = str(qp.get("fiscal_label") or "")
+            m = int(qp["report_date"][5:7])
+            diff = (m - fy_end_month) % 12
+            if fl.endswith("Q1") or (not fl and qp.get("quarter") == 1) or (2 <= diff <= 4):
+                buckets["q1"].append(qp)
+
+    latest_base = valid_quarters[-12:] if valid_quarters else valid_cumulatives[-12:]
+    latest_mode = "quarterly" if valid_quarters else "cumulative"
+    latest_all = valid_quarters if valid_quarters else valid_cumulatives
+
+    return {
+        "latest": _build_sankey_series(
+            latest_base,
+            seg_by_date,
+            latest_mode,
+            currency,
+            annual_seg_by_date=annual_seg_by_date,
+            all_series=latest_all,
+        ),
+        "q1": _build_sankey_series(
+            buckets["q1"][-3:],
+            seg_by_date,
+            "cumulative",
+            currency,
+            annual_seg_by_date=annual_seg_by_date,
+            all_series=buckets["q1"],
+            report_tick_suffix="一季报",
+        ),
+        "h1": _build_sankey_series(
+            buckets["h1"][-3:],
+            seg_by_date,
+            "cumulative",
+            currency,
+            annual_seg_by_date=annual_seg_by_date,
+            all_series=buckets["h1"],
+            report_tick_suffix="中报",
+        ),
+        "q3": _build_sankey_series(
+            buckets["q3"][-3:],
+            seg_by_date,
+            "cumulative",
+            currency,
+            annual_seg_by_date=annual_seg_by_date,
+            all_series=buckets["q3"],
+            report_tick_suffix="三季报",
+        ),
+        "fy": _build_sankey_series(
+            buckets["fy"][-3:],
+            seg_by_date,
+            "cumulative",
+            currency,
+            annual_seg_by_date=annual_seg_by_date,
+            all_series=buckets["fy"],
+            report_tick_suffix="年报",
+        ),
+    }
 
 
 def build_financial_tracker_payload(
@@ -2036,6 +2165,11 @@ def build_financial_tracker_payload(
         table2,
     )
 
+    wrapup_seg = (
+        base_data.get("annual_seg_by_date", {}) or base_data.get("seg_by_date", {})
+        if (use_mode == "cumulative" and mkt in ("HK", "US"))
+        else base_data.get("seg_by_date", {})
+    )
     wrapup = _build_wrapup_sections(
         valid_series,
         recent_3y,
@@ -2043,12 +2177,21 @@ def build_financial_tracker_payload(
         yoy_period,
         qoq_period,
         use_mode,
-        base_data.get("seg_by_date", {}),
+        wrapup_seg,
         base_data.get("reg_by_date", {}),
         market=mkt,
         adj_ebit_kind=ebit_kind,
     )
 
+    valid_quarters = [p for p in base_data["quarters"] if p["metrics"].get("revenue") is not None]
+    valid_cumulatives = [p for p in base_data["cumulatives"] if p["metrics"].get("revenue") is not None]
+    sankey_views = _build_sankey_views(
+        valid_quarters,
+        valid_cumulatives,
+        base_data.get("seg_by_date", {}),
+        base_data.get("annual_seg_by_date", {}),
+        base_data["currency"],
+    )
     sankey_series = _build_sankey_series(
         recent_3y,
         base_data.get("seg_by_date", {}),
@@ -2094,6 +2237,7 @@ def build_financial_tracker_payload(
         ],
         "wrapup": wrapup,
         "sankey_series": sankey_series,
+        "sankey_views": sankey_views,
         "announcements": ann_list,
         "hkex_meta": {
             "synced": bool(ann_list),

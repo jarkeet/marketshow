@@ -95,6 +95,10 @@
     .ft-sk-yoy-btn[aria-pressed="true"] { border-color: #fecdd3; background: #fff1f2; color: #be123c; }
     .ft-sk-yoy-btn[aria-pressed="true"] .ft-sk-yoy-dot { background: #f43f5e; border-color: #f43f5e; }
     .ft-sk-yoy-btn[aria-pressed="true"] .ft-sk-yoy-dot svg { opacity: 1; }
+    .ft-sk-view-select { appearance: none; -webkit-appearance: none; padding: 4px 28px 4px 12px; border: 1px solid #e2e8f0; border-radius: 999px; background-color: #f8fafc; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%23475569' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; background-size: 12px 12px; color: #0f172a; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.35; cursor: pointer; transition: border-color .15s ease, background-color .15s ease; }
+    .ft-sk-view-select:hover { border-color: #cbd5e1; background-color: #f1f5f9; }
+    .ft-sk-view-select:focus { outline: none; border-color: #94a3b8; box-shadow: 0 0 0 2px rgba(148, 163, 184, .18); }
+    .ft-sk-view-select.is-cum { border-color: #fed7aa; background-color: #fff7ed; color: #c2410c; }
     .ft-sankey-wrap { position: relative; width: 100%; overflow-x: auto; padding: 6px 0 2px; }
     .ft-sankey-svg { display: block; width: 100%; min-width: 880px; height: auto; user-select: none; }
     .ft-sk-ribbon { transition: fill-opacity .18s ease, stroke-opacity .18s ease; cursor: pointer; }
@@ -269,6 +273,13 @@
               </span>
               <span>同比</span>
             </button>
+            <select class="ft-sk-view-select" id="ft-sankey-view" aria-label="桑基图报告期类型" title="切换最新单季或累计一季报/中报/三季报/年报">
+              <option value="latest" selected>最新</option>
+              <option value="q1">一季报</option>
+              <option value="h1">中报</option>
+              <option value="q3">三季报</option>
+              <option value="fy">年报</option>
+            </select>
             <div class="ft-sk-meta" id="ft-sankey-meta"></div>
           </div>
         </div>

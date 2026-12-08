@@ -25,6 +25,7 @@
   var sankeyTip = document.getElementById("ft-sankey-tip");
   var sankeyMeta = document.getElementById("ft-sankey-meta");
   var sankeyYoYBtn = document.getElementById("ft-sankey-yoy");
+  var sankeyViewSelect = document.getElementById("ft-sankey-view");
   var sankeyTimeline = document.getElementById("ft-sankey-timeline");
   var sankeyMarks = document.getElementById("ft-sankey-marks");
   var sankeySlider = document.getElementById("ft-sankey-slider");
@@ -32,9 +33,11 @@
   var sankeyPlayBtn = document.getElementById("ft-sankey-play");
   var sankeyPrevBtn = document.getElementById("ft-sankey-prev");
   var sankeyNextBtn = document.getElementById("ft-sankey-next");
+  var sankeyHint = document.getElementById("ft-sankey-hint");
 
+  var DEFAULT_SK_HINT = "拖动时间轴、点击刻度或点击播放，动态追踪各期利润衰减路径（悬停节点/流带查看明细）";
   var state = { query: "小米集团", mode: "quarterly", period: "", payload: null };
-  var skState = { series: [], index: 0, timer: null, currency: "人民币", showYoY: false };
+  var skState = { views: {}, viewKey: "latest", series: [], index: 0, timer: null, currency: "人民币", market: "", showYoY: false };
 
   function esc(str) {
     return String(str == null ? "" : str)
@@ -1301,27 +1304,70 @@
     }
 
     renderSankeySvg(item, skState.currency);
+    updateSankeyHint(item);
   }
 
-  function initSankey(data) {
-    stopSankeyPlay();
-    if (!sankeySection) return;
-    var list = Array.isArray(data.sankey_series) ? data.sankey_series : [];
-    skState.series = list;
-    skState.currency = data.currency || "人民币";
+  function hasAnySegments(arr) {
+    return Array.isArray(arr) && arr.some(function (it) {
+      return Array.isArray(it.segments) && it.segments.length > 0;
+    });
+  }
 
-    if (!list.length) {
-      sankeySection.hidden = true;
+  function updateSankeyHint(item) {
+    if (!sankeyHint) return;
+    var hasCurSeg = item && Array.isArray(item.segments) && item.segments.length > 0;
+    var aHasCumSeg = skState.market === "A" && (hasAnySegments(skState.views.h1) || hasAnySegments(skState.views.fy));
+    if (skState.viewKey === "latest") {
+      if (!hasCurSeg && aHasCumSeg) {
+        sankeyHint.textContent = "提示：A股仅在中报/年报披露分业务营收构成，可在右上角切换「中报」或「年报」查看完整分业务拆解（悬停节点查看明细）";
+      } else {
+        sankeyHint.textContent = DEFAULT_SK_HINT;
+      }
       return;
     }
-    sankeySection.hidden = false;
+    if (!hasCurSeg && aHasCumSeg && (skState.viewKey === "q1" || skState.viewKey === "q3")) {
+      sankeyHint.textContent = "当前为近 3 年累计财报视图；A股分业务营收仅在中报/年报披露，可切换「中报」或「年报」查看分业务拆解";
+    } else {
+      sankeyHint.textContent = "当前为近 3 年累计财报视图，拖动时间轴或点击刻度对比各年度同期累计利润流转（悬停节点/流带查看明细）";
+    }
+  }
 
-    // 默认选中与页面当前报告期一致的那一期
+  function applySankeyView(viewKey, preferSelectedId) {
+    stopSankeyPlay();
+    skState.viewKey = viewKey || "latest";
+    if (sankeyViewSelect) {
+      sankeyViewSelect.value = skState.viewKey;
+      sankeyViewSelect.classList.toggle("is-cum", skState.viewKey !== "latest");
+    }
+
+    var list = (skState.views && Array.isArray(skState.views[skState.viewKey])) ? skState.views[skState.viewKey] : [];
+    skState.series = list;
+
+    if (!list.length) {
+      if (sankeySvg) {
+        sankeySvg.setAttribute("viewBox", "0 0 1120 220");
+        sankeySvg.innerHTML = '<text x="560" y="114" text-anchor="middle" fill="#94a3b8" font-size="14">该标的暂无此类报告期的累计财务数据</text>';
+      }
+      if (sankeyMeta) sankeyMeta.textContent = "";
+      if (sankeyMarks) sankeyMarks.innerHTML = "";
+      if (sankeyTicks) sankeyTicks.innerHTML = "";
+      if (sankeySlider) {
+        sankeySlider.min = "0";
+        sankeySlider.max = "0";
+        sankeySlider.value = "0";
+        sankeySlider.disabled = true;
+      }
+      if (sankeyPrevBtn) sankeyPrevBtn.disabled = true;
+      if (sankeyNextBtn) sankeyNextBtn.disabled = true;
+      updateSankeyHint(null);
+      return;
+    }
+
+    // 默认展示该视图最新一期；若指定 preferSelectedId（如页面切换报告期），则对齐至对应期
     var targetIdx = list.length - 1;
-    var selId = data.selected_period && data.selected_period.id;
-    if (selId) {
+    if (preferSelectedId) {
       for (var i = 0; i < list.length; i++) {
-        if (list[i].id === selId) {
+        if (list[i].id === preferSelectedId) {
           targetIdx = i;
           break;
         }
@@ -1334,7 +1380,7 @@
       sankeySlider.disabled = list.length <= 1;
     }
     if (sankeyTimeline) {
-      sankeyTimeline.style.display = list.length > 0 ? "block" : "none";
+      sankeyTimeline.style.display = "block";
     }
 
     var n = list.length;
@@ -1351,7 +1397,7 @@
       sankeyMarks.innerHTML = markParts.join("");
     }
 
-    // 时间轴文字刻度（每个刻度全量展示如 2026Q3，按精确百分比与轨道刻度和游标严格居中对齐）
+    // 时间轴文字刻度（按精确百分比与轨道刻度和游标严格居中对齐）
     if (sankeyTicks) {
       var tickIndices = [];
       for (var k = 0; k < n; k++) tickIndices.push(k);
@@ -1373,6 +1419,41 @@
     }
 
     renderSankeyAt(targetIdx);
+  }
+
+  function initSankey(data) {
+    stopSankeyPlay();
+    if (!sankeySection) return;
+    var fallbackList = Array.isArray(data.sankey_series) ? data.sankey_series : [];
+    var views = (data.sankey_views && typeof data.sankey_views === "object")
+      ? data.sankey_views
+      : { latest: fallbackList };
+    if (!Array.isArray(views.latest) || !views.latest.length) {
+      views.latest = fallbackList;
+    }
+
+    var hasAny = ["latest", "q1", "h1", "q3", "fy"].some(function (k) {
+      return Array.isArray(views[k]) && views[k].length > 0;
+    });
+    if (!hasAny) {
+      sankeySection.hidden = true;
+      return;
+    }
+
+    sankeySection.hidden = false;
+    skState.views = views;
+    skState.currency = data.currency || "人民币";
+    skState.market = data.market || "";
+
+    if (sankeyViewSelect) {
+      Array.prototype.forEach.call(sankeyViewSelect.options, function (opt) {
+        var arr = views[opt.value];
+        opt.disabled = !(Array.isArray(arr) && arr.length > 0);
+      });
+    }
+
+    var selId = data.selected_period && data.selected_period.id;
+    applySankeyView("latest", selId);
   }
 
   if (sankeySlider) {
@@ -1401,6 +1482,11 @@
       skState.showYoY = !skState.showYoY;
       sankeyYoYBtn.setAttribute("aria-pressed", String(skState.showYoY));
       renderSankeyAt(skState.index);
+    });
+  }
+  if (sankeyViewSelect) {
+    sankeyViewSelect.addEventListener("change", function () {
+      applySankeyView(sankeyViewSelect.value || "latest", null);
     });
   }
 
