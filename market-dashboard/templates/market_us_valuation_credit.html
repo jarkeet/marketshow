@@ -24,13 +24,15 @@ main{max-width:1180px;margin:auto;padding:24px 20px 52px}h1,h2,h3,p{margin:0}h1{
 .signals{display:block;margin:14px 0}
 .signal{border-top:1px solid #dce4ee;padding:22px 0;min-width:0}.signal h3{font-size:19px}
 .signal strong{font-size:25px;font-variant-numeric:tabular-nums}.signal svg{width:100%;height:auto;display:block;color:#586c80;font:11px system-ui,sans-serif}
-.signal .read strong{font-size:inherit}
+.signal .read strong,.signal .buffett-summary strong{font-size:inherit;font-weight:650}
 .signal p{margin-top:6px}.signal select{font:inherit;color:inherit}
 .table-wrap{max-width:100%;overflow-x:auto;margin-top:14px}.reference-table{width:100%;min-width:720px;border-collapse:collapse;text-align:left;font-size:13px;line-height:1.75}
 .reference-table caption{text-align:left;font-weight:600;color:#243e56;padding-bottom:8px}.reference-table th,.reference-table td{padding:12px 14px;border-bottom:1px solid #e3e9ee;vertical-align:top}
 .reference-table thead{background:#f4f7fa;color:#243e56}.reference-table th:first-child{width:13%;min-width:100px}.reference-table th:nth-child(2){width:15%;min-width:115px}.reference-table th:nth-child(3){width:19%;min-width:145px}
 .reference-table strong{font-size:inherit;font-weight:650}
-.aaii-ranges th:first-child{width:25%;min-width:165px}.aaii-ranges th:nth-child(2){width:18%;min-width:110px}.aaii-ranges th:nth-child(3){width:57%;min-width:330px}
+.aaii-ranges th:first-child{width:21%;min-width:160px}.aaii-ranges th:nth-child(2){width:15%;min-width:120px}.aaii-ranges th:nth-child(3){width:34%;min-width:240px}.aaii-ranges th:nth-child(4){width:30%;min-width:220px}
+.aaii-ranges tr.is-current th,.aaii-ranges tr.is-current td{font-weight:500}
+.aaii-current-tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;vertical-align:middle}
 .hy-ranges th:first-child{width:23%;min-width:155px}.hy-ranges th:nth-child(2){width:19%;min-width:120px}.hy-ranges th:nth-child(3){width:58%;min-width:350px}
 .margin-ranges th:first-child{width:23%;min-width:155px}.margin-ranges th:nth-child(2){width:19%;min-width:120px}.margin-ranges th:nth-child(3){width:58%;min-width:350px}
 .vol-ranges th:first-child{width:20%;min-width:145px}.vol-ranges th:nth-child(2){width:24%;min-width:170px}.vol-ranges th:nth-child(3){width:56%;min-width:330px}
@@ -41,6 +43,9 @@ main{max-width:1180px;margin:auto;padding:24px 20px 52px}h1,h2,h3,p{margin:0}h1{
 .mode-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 6px}
 .buffett-legend{display:flex;gap:14px;font-size:12px;flex-wrap:wrap;color:#55677d}
 .buffett-badge{display:inline-block;margin-left:8px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;vertical-align:middle}
+.vol-legend-bands{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0 4px;font-size:12px;color:#55677d;font-variant-numeric:tabular-nums}
+.vol-legend-bands span{display:inline-flex;align-items:center;gap:5px}
+.vol-legend-bands i{display:inline-block;width:10px;height:10px;border-radius:2px}
 .buffett-summary{font-size:12px;color:#43546a;margin-top:4px;font-variant-numeric:tabular-nums}
 .buffett-anchor{margin-top:12px;padding:10px 12px;background:#f4f7fa;border-left:3px solid #176b78;border-radius:0 6px 6px 0;font-size:13px;color:#243e56}
 .formula{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0;padding:12px 16px;background:#f4f7fa;border:1px solid #e3e9ee;border-radius:8px;color:#182b49;font-size:15px}
@@ -226,23 +231,23 @@ main{max-width:1180px;margin:auto;padding:24px 20px 52px}h1,h2,h3,p{margin:0}h1{
       </thead>
       <tbody>
         <tr>
-          <th scope="row">低于 0.85</th><td>陡峭升水 / 极度自满</td>
-          <td><strong>短期风控预警。</strong>说明市场极度平静，资金普遍在做空波动率。虽然趋势可能延续，但波动率往往容易均值回归，此时买短期看跌期权做保护（尾部对冲）的成本最便宜。</td>
+          <th scope="row">低于 0.85</th><td>深度升水（陡峭）</td>
+          <td><strong>短期风控预警。</strong>市场极度自满，资金普遍在做空波动率，虽然趋势可能延续，但波动率往往容易均值回归，此时买短期看跌期权做保护（尾部对冲）的成本最便宜。警惕“低波脆弱性”，一旦出现意外冲击易引发踩踏。</td>
         </tr>
         <tr>
           <th scope="row">0.85–0.95</th><td>正常升水（Contango）</td>
           <td><strong>健康常态区。</strong>市场运行平稳，牛市主升浪通常维持在这个区间，无明显恐慌或异常压力。</td>
         </tr>
         <tr>
-          <th scope="row">0.95–1.00</th><td>曲线趋平（Flattening）</td>
+          <th scope="row">0.95–1.00</th><td>升水收窄（警戒）</td>
           <td><strong>敏感警戒区。</strong>短期避险需求开始升温，通常出现在大盘震荡回调或重大宏观事件（如美联储议息）前夕，需要收紧仓位风控。</td>
         </tr>
         <tr>
-          <th scope="row">1.00–1.15</th><td>期限倒挂（Backwardation）</td>
+          <th scope="row">1.00–1.15</th><td>显著倒挂 (贴水)</td>
           <td><strong>恐慌释放区。</strong>短期波动率反超中期，代表机构正在紧急抢购保险、市场出现明显抛压。此时切忌盲目追涨或重仓接飞刀。</td>
         </tr>
         <tr>
-          <th scope="row">高于 1.15–1.20</th><td>深度倒挂 / 恐慌极值</td>
+          <th scope="row">高于 1.15</th><td>深度倒挂 / 恐慌极值</td>
           <td><strong>左侧反转观察区。</strong>通常伴随流动性踩踏与情绪投降，历史上极难长时间维持，往往对应阶段性底部或剧烈超跌反弹的前夜。</td>
         </tr>
       </tbody>
@@ -299,6 +304,29 @@ function buffettZone(v){
   if(v<172)return["温和偏贵","#9a5b13","#fffaeb"];
   return["显著高估","#b42318","#fef3f2"];
 }
+function volZone(v){
+  if(v==null)return["—","#55677d","#f4f6f9","#176b78"];
+  if(v<0.85)return["深度升水（陡峭）","#047857","#ecfdf5","#10b981"];
+  if(v<0.95)return["正常升水","#4d7c0f","#f7fee7","#84cc16"];
+  if(v<1.00)return["升水收窄（警戒）","#a16207","#fefce8","#eab308"];
+  if(v<1.15)return["显著倒挂 (贴水)","#c2410c","#fff7ed","#f97316"];
+  return["深度倒挂 / 恐慌极值","#b91c1c","#fef2f2","#c81e1e"];
+}
+function aaiiZone(spread,bull,bear){
+  if(spread==null&&bull==null&&bear==null)return["—","#55677d","#f4f6f9","#176b78",-1];
+  if((bear!=null&&bear>50)||(spread!=null&&spread<-20))return["极端恐慌（投降区）","#047857","#ecfdf5","#10b981",0];
+  if((bull!=null&&bull>55)||(spread!=null&&spread>30))return["极端贪婪（自满区）","#b91c1c","#fef2f2","#c81e1e",4];
+  const isBearish=(bear!=null&&bear>=40)||(spread!=null&&spread<-10);
+  const isBullish=(bull!=null&&bull>50)||(spread!=null&&spread>20);
+  if(spread!=null&&spread>0){
+    if(isBullish)return["偏高乐观（过热区）","#c2410c","#fff7ed","#f97316",3];
+    if(isBearish)return["明显悲观（警戒区）","#4d7c0f","#f7fee7","#84cc16",1];
+  }else{
+    if(isBearish)return["明显悲观（警戒区）","#4d7c0f","#f7fee7","#84cc16",1];
+    if(isBullish)return["偏高乐观（过热区）","#c2410c","#fff7ed","#f97316",3];
+  }
+  return["常态震荡（中性区）","#a16207","#fefce8","#eab308",2];
+}
 function fitBuffettTrend(rows){
   if(!rows||rows.length<2)return null;
   const yearMs=365.25*86400000, t0=Date.parse(rows[0][0]), n=rows.length;
@@ -350,7 +378,7 @@ function assessment(){
       ["cnn",cnn&&cnn[0]+"　CNN 恐贪 "+fmt(cnn[1],2)+" 分（"+cnn[2]+"），来源 CNN Business，经现有恐贪数据渠道获取。"],
       ["vol",v&&v[0]+"　VIX / VIX3M "+fmt(v[1],2)+"，"+(v[1]>1?"短期波动率期限结构倒挂。":"短期波动率期限结构未倒挂。")],
       ["breadth",b&&b0&&b0[0]+" → "+b[0]+"　RSP / SPY "+fmt(b0[1],3)+" → "+fmt(b[1],3)+"。"],
-      ["aaii",aaii&&aaii[0]+" 报告周　AAII 看多 "+fmt(aaii[2],1)+"%、看空 "+fmt(aaii[4],1)+"%，多空差 "+fmt(aaii[1],2)+" 个百分点。"]
+      ["aaii",aaii&&aaii[0]+" 报告周　AAII 看多 "+fmt(aaii[2],1)+"%、中性 "+fmt(aaii[3],1)+"%、看空 "+fmt(aaii[4],1)+"%，多空差 "+(aaii[1]>0?"+":"")+fmt(aaii[1],2)+" 个百分点，当前位于"+aaiiZone(aaii[1],aaii[2],aaii[4])[0]+"。"]
     ]],
     ["仓位",m&&m0?(m[1]>m0[1]?"杠杆增速上升，结合基金经理现金比例观察。":"杠杆增速放缓或持平，结合基金经理现金比例观察。"):"结合融资杠杆与基金经理现金比例观察。",[
       ["margin",m&&m0&&m[0]+"　保证金借款余额同比 "+fmt(m[1],1)+"%，上月 "+fmt(m0[1],1)+"%，"+(m[1]>m0[1]?"增速上升。":"增速放缓或持平。")],
@@ -545,7 +573,7 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
     const ranges=document.createElement("div");
     ranges.className="table-wrap";ranges.tabIndex=0;ranges.setAttribute("role","region");
     ranges.setAttribute("aria-label","AAII多空差区间与逆向信号参考，可横向滚动");
-    ranges.innerHTML='<table class="reference-table aaii-ranges"><caption>多空差区间与逆向信号（原图摘录）</caption><thead><tr><th scope="col">多空差区间（Bull-Bear，百分点）</th><th scope="col">情绪定性</th><th scope="col">逆向信号与历史含义</th></tr></thead><tbody><tr><th scope="row">低于 −20%<br>（或看跌 &gt; 50%）</th><td>极度恐慌 / 投降</td><td><strong>强逆向买入区。</strong>历史上出现该极值后，标普 500 在未来 6–12 个月取得正收益的胜率和平均回报通常显著高于常态。</td></tr><tr><th scope="row">−10% 至 −20%</th><td>明显悲观</td><td><strong>偏左侧观察区。</strong>市场普遍情绪低落，若同时配合基本面或信用指标企稳，往往具备较好的逢低布局赔率。</td></tr><tr><th scope="row">−10% 至 +20%</th><td>中性 / 常态波动</td><td><strong>无明确信号。</strong>在历史均值（+6.5 个百分点）附近来回摆动，属于日常噪音，不适合据此做择时判断。</td></tr><tr><th scope="row">高于 +30%<br>（或看涨 &gt; 55%）</th><td>极度乐观 / 自满</td><td><strong>风控预警区。</strong>并不意味着马上暴跌，但未来 3–6 个月的预期回报通常会明显收窄，发生 5% 以上回调的概率显著上升。</td></tr></tbody></table>';
+    ranges.innerHTML='<table class="reference-table aaii-ranges"><caption>多空差区间与逆向信号</caption><thead><tr><th scope="col">指标区间特征</th><th scope="col">情绪状态定性</th><th scope="col">历史统计规律与市场含义</th><th scope="col">策略应对参考</th></tr></thead><tbody><tr><th scope="row">看空 &gt; 50%<br>多空差 &lt; −20%</th><td>极端恐慌（投降区）</td><td>1987 年以来看空超 50% 后，标普500未来 6 个月平均涨幅约 +9.8%（胜率约 82%）；多空差低于 −20% 后平均涨幅约 +12.4%</td><td>高胜率左侧分批布局区（如 2009 年 3 月看空 70.3%、2022 年 9 月看空 57% 均对应大级别底部）</td></tr><tr><th scope="row">看空 40% – 50%<br>多空差 −10% 至 −20%</th><td>明显悲观（警戒区）</td><td>散户避险情绪升温，市场通常处于阶段性回调中后段</td><td>停止恐慌杀跌，结合均线与估值筛选买入清单</td></tr><tr><th scope="row">多空差 −10% 至 +20%</th><td>常态震荡（中性区）</td><td>市场情绪未出现明显失衡，趋势主要受盈利与宏观流动性驱动</td><td>指标无明显反向指引，按原有趋势或基本面持仓</td></tr><tr><th scope="row">看多 &gt; 50%<br>多空差 +20% 至 +30%</th><td>偏高乐观（过热区）</td><td>散户追涨意愿较强，短期安全边际收窄</td><td>不宜盲目追高，逐步收紧止损或控制杠杆</td></tr><tr><th scope="row">看多 &gt; 55%<br>多空差 &gt; +30%</th><td>极端贪婪（自满区）</td><td>历史统计显示多空差超 +30% 后，未来 6 个月平均回报降至约 +1.3%，且 3 个月内出现 5% 以上回调的概率升至约 54%</td><td>并非立刻做空信号，但提示赔率恶化，适合适度减仓或买入看跌期权对冲</td></tr></tbody></table>';
     read.append(ranges);
   }
   const cite=card.querySelector(".source");
@@ -603,7 +631,47 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
     buffettLegend=modeBar.querySelector(".buffett-legend");
     buffettModeButtons=modeBar.querySelectorAll("[data-mode]");
   }
-  if(key==="aaii")years=1;
+  if(key==="vol"&&latest){
+    const [vLabel,vFg,vBg]=volZone(latest[1]);
+    const volBadge=document.createElement("span");
+    volBadge.className="buffett-badge";
+    volBadge.textContent=vLabel;
+    volBadge.style.color=vFg;
+    volBadge.style.background=vBg;
+    card.querySelector(".card-head strong").after(volBadge);
+    const volLegend=document.createElement("div");
+    volLegend.className="vol-legend-bands";
+    volLegend.setAttribute("aria-label","VIX / VIX3M 五档颜色标注");
+    volLegend.innerHTML='<span><i style="background:#10b981"></i>&lt; 0.85 深度升水（陡峭）</span><span><i style="background:#84cc16"></i>0.85–0.95 正常升水</span><span><i style="background:#eab308"></i>0.95–1.00 升水收窄（警戒）</span><span><i style="background:#f97316"></i>1.00–1.15 显著倒挂 (贴水)</span><span><i style="background:#c81e1e"></i>&gt; 1.15 深度倒挂</span>';
+    chart.after(volLegend);
+  }
+  if(key==="aaii"){
+    years=1;
+    if(latest){
+      const [aLabel,aFg,aBg,,aRowIdx]=aaiiZone(latest[1],latest[2],latest[4]);
+      const aaiiBadge=document.createElement("span");
+      aaiiBadge.className="buffett-badge";
+      aaiiBadge.textContent=aLabel;
+      aaiiBadge.style.color=aFg;
+      aaiiBadge.style.background=aBg;
+      card.querySelector(".card-head strong").after(aaiiBadge);
+      const aaiiSummary=document.createElement("div");
+      aaiiSummary.className="buffett-summary";
+      aaiiSummary.innerHTML="最新报告周（<strong>"+latest[0]+"</strong>）：多空差 <strong>"+(latest[1]>0?"+":"")+fmt(latest[1],2)+" 百分点</strong> · 看多 <strong>"+fmt(latest[2],1)+"%</strong> · 中性 <strong>"+fmt(latest[3],1)+"%</strong> · 看空 <strong>"+fmt(latest[4],1)+"%</strong> · 位于 <strong style=\"color:"+aFg+"\">"+aLabel+"</strong>";
+      card.querySelector(".status").after(aaiiSummary);
+      const aaiiRow=card.querySelectorAll(".aaii-ranges tbody tr")[aRowIdx];
+      if(aaiiRow){
+        aaiiRow.classList.add("is-current");
+        aaiiRow.style.background=aBg;
+        const tag=document.createElement("span");
+        tag.className="aaii-current-tag";
+        tag.textContent="当前（"+latest[0]+"）";
+        tag.style.color="#fff";
+        tag.style.background=aFg;
+        aaiiRow.children[1].append(tag);
+      }
+    }
+  }
   if(key==="bofa"){
     years=0;
     ranges.querySelectorAll("button").forEach(button=>{
@@ -654,8 +722,10 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
         if(years===0||years>=10||(lv>=baseLo-30&&lv<=baseHi+30))values.push(lv);
       }
     }
-    const lo=Math.min(...values),hi=Math.max(...values);
-    const width=Math.max(260,Math.round(chart.clientWidth)),left=52,right=width-(key==="buffett"?50:15),top=23,bottom=201;
+    const rawLo=Math.min(...values),rawHi=Math.max(...values);
+    const volPad=key==="vol"?Math.max((rawHi-rawLo)*0.06,0.02):0;
+    const lo=rawLo-volPad,hi=rawHi+volPad;
+    const width=Math.max(260,Math.round(chart.clientWidth)),left=52,right=width-((key==="buffett"||key==="vol")?50:15),top=23,bottom=201;
     svg.setAttribute("viewBox","0 0 "+width+" 232");
     const byTime=["bofa","stockbond","buffett"].includes(key);
     const xMs=ms=>left+(right-left)*(ms-firstTime)/Math.max(1,lastTime-firstTime);
@@ -700,7 +770,28 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
       const py140=y(140);
       buffettOverlay=(cmpPath?'<path d="'+cmpPath+'" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="4 3"/>':'')+'<line x1="'+left+'" x2="'+right+'" y1="'+py140+'" y2="'+py140+'" stroke="#c84b31" stroke-width="1.3" stroke-dasharray="4 3"/><text x="'+(right+4)+'" y="'+(py140+3)+'" fill="#c84b31" font-size="10">140%</text>';
     }
-    const ref=reference!==null&&reference>=lo&&reference<=hi?'<line x1="'+left+'" x2="'+right+'" y1="'+y(reference)+'" y2="'+y(reference)+'" stroke="#8395a5" stroke-dasharray="3 3"/>':"";
+    let volDefs="",volOverlay="";
+    if(key==="vol"){
+      const stopPct=v=>(Math.max(0,Math.min(1,(y(v)-top)/(bottom-top)))*100).toFixed(3)+"%";
+      const p115=stopPct(1.15),p100=stopPct(1.00),p095=stopPct(0.95),p085=stopPct(0.85);
+      volDefs='<defs><linearGradient id="vol-line-grad" x1="0" y1="'+top+'" x2="0" y2="'+bottom+'" gradientUnits="userSpaceOnUse">'
+        +'<stop offset="0%" stop-color="#c81e1e"/><stop offset="'+p115+'" stop-color="#c81e1e"/>'
+        +'<stop offset="'+p115+'" stop-color="#f97316"/><stop offset="'+p100+'" stop-color="#f97316"/>'
+        +'<stop offset="'+p100+'" stop-color="#eab308"/><stop offset="'+p095+'" stop-color="#eab308"/>'
+        +'<stop offset="'+p095+'" stop-color="#84cc16"/><stop offset="'+p085+'" stop-color="#84cc16"/>'
+        +'<stop offset="'+p085+'" stop-color="#10b981"/><stop offset="100%" stop-color="#10b981"/>'
+        +'</linearGradient></defs>';
+      let lastLabelY=-999;
+      for(const [lv,color,label,lw] of [[1.15,"#c81e1e","1.15",1.1],[1.00,"#f97316","1.00",1.35],[0.95,"#ca8a04","0.95",1.05],[0.85,"#10b981","0.85",1.05]]){
+        if(lv>=lo&&lv<=hi){
+          const py=y(lv);
+          const ly=Math.max(py+3,lastLabelY+11);
+          lastLabelY=ly;
+          volOverlay+='<line x1="'+left+'" x2="'+right+'" y1="'+py.toFixed(2)+'" y2="'+py.toFixed(2)+'" stroke="'+color+'" stroke-width="'+lw+'" stroke-dasharray="'+(lv===1.00?"4 3":"3 3")+'" opacity="'+(lv===1.00?"0.9":"0.75")+'"/><text x="'+(right+4)+'" y="'+ly.toFixed(1)+'" fill="'+color+'" font-size="10" font-weight="'+(lv===1.00?"600":"500")+'">'+label+'</text>';
+        }
+      }
+    }
+    const ref=key!=="vol"&&reference!==null&&reference>=lo&&reference<=hi?'<line x1="'+left+'" x2="'+right+'" y1="'+y(reference)+'" y2="'+y(reference)+'" stroke="#8395a5" stroke-dasharray="3 3"/>':"";
     let axes="";
     for(let k=0;k<=4;k++){
       const value=lo+(hi-lo)*k/4,py=y(value);
@@ -712,8 +803,10 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
       axes+='<text x="'+x(i)+'" y="224" text-anchor="'+(k===0?"start":k===ticks-1?"end":"middle")+'">'+shown[i][0]+'</text>';
     }
     const dots=key==="bofa"?shown.map((r,i)=>'<circle cx="'+x(i)+'" cy="'+y(r[1])+'" r="2.5" fill="#176b78"/>').join(""):"";
-    const mainStroke=isBuffettFed?"#7c3aed":"#176b78";
-    svg.innerHTML='<g fill="#637789">'+axes+'</g>'+buffettOverlay+ref+'<path d="'+line+'" fill="none" stroke="'+mainStroke+'" stroke-width="2"/>'+estimate+(average?'<path d="'+average+'" fill="none" stroke="#4477a6" stroke-width="1.6"/>':'')+dots+'<line data-guide y1="'+top+'" y2="'+bottom+'" stroke="#718197" stroke-dasharray="3 3" visibility="hidden"/><circle data-selected r="3" fill="'+mainStroke+'" visibility="hidden"/>';
+    const mainStroke=key==="vol"?"url(#vol-line-grad)":(isBuffettFed?"#7c3aed":"#176b78");
+    const mainWidth=key==="vol"?"2.2":"2";
+    const dotInitFill=key==="vol"?"#10b981":mainStroke;
+    svg.innerHTML=volDefs+'<g fill="#637789">'+axes+'</g>'+buffettOverlay+volOverlay+ref+'<path d="'+line+'" fill="none" stroke="'+mainStroke+'" stroke-width="'+mainWidth+'" stroke-linejoin="round" stroke-linecap="round"/>'+estimate+(average?'<path d="'+average+'" fill="none" stroke="#4477a6" stroke-width="1.6"/>':'')+dots+'<line data-guide y1="'+top+'" y2="'+bottom+'" stroke="#718197" stroke-dasharray="3 3" visibility="hidden"/><circle data-selected r="'+(key==="vol"?"3.8":"3")+'" fill="'+dotInitFill+'"'+(key==="vol"?' stroke="#fff" stroke-width="1.5"':'')+' visibility="hidden"/>';
     let idx=-1;
     function hideTip(){
       tip.hidden=true;
@@ -724,6 +817,7 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
       idx=Math.max(0,Math.min(shown.length-1,i));
       const row=shown[idx], dot=svg.querySelector("circle[data-selected]"), crosshair=svg.querySelector("[data-guide]");
       dot.setAttribute("cx",x(idx));dot.setAttribute("cy",y(row[1]));
+      if(key==="vol")dot.setAttribute("fill",volZone(row[1])[3]);
       dot.setAttribute("visibility","visible");
       crosshair.setAttribute("x1",x(idx));crosshair.setAttribute("x2",x(idx));crosshair.setAttribute("visibility","visible");
       if(key==="buffett"){
@@ -747,8 +841,9 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
         tip.textContent=txt;
       }else{
         tip.textContent=row[0]+"\n"+tipName+"　"+fmt(row[1],digits)+(unit?" "+unit:"");
+        if(key==="vol")tip.textContent+="\n区间状态　"+volZone(row[1])[0];
         if(key==="stockbond"&&row[5]==="estimate")tip.textContent+="（估算）\n盈利月份　"+row[4]+"\n标普500收盘　"+fmt(row[6],2)+" 点\n盈利收益率　"+fmt(row[2],2)+"%\n十年美债　"+fmt(row[3],2)+"%";
-        if(key==="aaii")tip.textContent+="\n看多　"+fmt(row[2],1)+"%\n中性　"+fmt(row[3],1)+"%\n看空　"+fmt(row[4],1)+"%\n四周均值　"+fmt(row[5],2)+" 个百分点";
+        if(key==="aaii")tip.textContent+="\n看多　"+fmt(row[2],1)+"%\n中性　"+fmt(row[3],1)+"%\n看空　"+fmt(row[4],1)+"%\n四周均值　"+fmt(row[5],2)+" 个百分点\n情绪状态　"+aaiiZone(row[1],row[2],row[4])[0];
         if(key==="bofa"&&row[3])tip.textContent+="\n转述发表于　"+row[3];
       }
       positionTip(chart,tip,x(idx)*chart.clientWidth/width);
