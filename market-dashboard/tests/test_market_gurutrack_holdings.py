@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from market_gurutrack_holdings import detail, overview, parse_page
+from market_gurutrack_holdings import add_manager, detail, overview, parse_page, search_managers
 
 
 def html(*objects):
@@ -20,16 +20,59 @@ FILING = {"reportPeriod": "2026-09-30", "filingDate": "2026-11-16", "accessionNo
           "totalValueUsd": 1000, "positions": 1}
 
 
-def packed_page():
+def packed_page(slug="li-lu"):
     return html({"packed": [
         ["1", "ACME", "Acme", None, "ADD", 1, 1000, None, 0.25, 40, -0.10, ["2026-06-30", 2, False]],
         ["2", "OLD", "Old", None, "CLOSED", None, None, 300, None, None, None, None],
     ], "deferred": False}, {"counts": {"ALL": 1, "ADD": 1, "CLOSED": 1}}, {
-        "slug": "li-lu", "recent": [FILING, {**FILING, "reportPeriod": "2026-06-30", "totalValueUsd": 1100}],
+        "slug": slug, "recent": [FILING, {**FILING, "reportPeriod": "2026-06-30", "totalValueUsd": 1100}],
     }, {"latestPriceDate": "2026-12-07"})
 
 
+DIRECTORY_HTML = """
+<tr><td><button title="关注姓名"></button></td><td>
+<a href="/guru/alice-smith"><span><b title="爱丽丝·史密斯">爱丽丝·史密斯</b>
+<span title="Alice Smith · 星辰资本">Alice Smith · 星辰资本</span><span title="ACME · OLD">ACME · OLD</span>
+</span></a></td></tr>
+<a href="/guru/norges-bank"><b title="挪威央行投资管理">挪威央行投资管理</b>
+<span title="Norges Bank Investment Management · 挪威政府全球养老基金">机构</span></a>
+<a href="https://example.com/guru/unrelated"><b title="其他">其他</b><span title="Other · Firm">机构</span></a>
+"""
+
+
 class GuruTrackTests(TestCase):
+    def test_search_matches_catalog_names_and_marks_builtin_alias_as_tracked(self):
+        response = Mock(status_code=200, content=DIRECTORY_HTML.encode("utf-8"), headers={"Content-Type": "text/html"})
+        with TemporaryDirectory() as folder, patch("market_gurutrack_holdings._catalog_expires", 0), patch(
+            "market_gurutrack_holdings._catalog_cache", {}
+        ), patch("market_gurutrack_holdings._request_html", return_value=response) as get:
+            path = Path(folder) / "guru.sqlite3"
+            match = search_managers(" Alice   Smith ", path)[0]
+            self.assertEqual((match["name"], match["entity"], match["tracked"]), ("爱丽丝·史密斯", "星辰资本", False))
+            self.assertEqual(search_managers("史密斯", path), search_managers("星辰资本", path))
+            self.assertTrue(search_managers("Norges Bank", path)[0]["tracked"])
+            self.assertEqual(search_managers("无结果", path), [])
+            get.assert_called_once_with("https://gurutrack.ai/gurus")
+
+    def test_confirmed_addition_persists_and_uses_the_same_holdings_parser(self):
+        entry = {"name": "爱丽丝·史密斯", "entity": "星辰资本"}
+        response = Mock(status_code=200, content=packed_page("alice-smith").encode("utf-8"),
+                        headers={"Content-Type": "text/html"})
+        with TemporaryDirectory() as folder, patch("market_gurutrack_holdings._catalog", return_value={"alice-smith": entry}):
+            path = Path(folder) / "guru.sqlite3"
+            self.assertEqual(add_manager("alice-smith", path), add_manager("alice-smith", path))
+            self.assertEqual(add_manager("norges-bank", path)["id"], "norway-gpfg")
+            self.assertEqual([item["id"] for item in overview(path)["managers"]].count("alice-smith"), 1)
+            with self.assertRaises(KeyError):
+                add_manager("not-in-directory", path)
+            with self.assertRaises(ValueError):
+                add_manager("https://example.com/guru/alice-smith", path)
+            with patch("market_gurutrack_holdings._request_html", return_value=response) as get:
+                result = detail("alice-smith", path=path)
+                self.assertEqual(result["report"]["count"], 1)
+                self.assertEqual(result["manager_choices"][-1], {"id": "alice-smith", "name": "爱丽丝·史密斯"})
+                get.assert_called_once_with("https://gurutrack.ai/guru/alice-smith")
+
     def test_parse_packed_data_split_across_scripts(self):
         result = parse_page(packed_page(), "li-lu")
         report = result["report"]

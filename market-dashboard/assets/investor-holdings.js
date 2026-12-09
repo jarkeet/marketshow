@@ -4,8 +4,8 @@ const root = document.getElementById("holdings");
 const base = "/investor-holdings/";
 const managerId = location.pathname.split("/").filter(Boolean)[1];
 const labels = {
-  new: "新增披露", add: "股数增加", trim: "股数减少", removed: "本期未披露",
-  unchanged: "股数持平", unknown: "—",
+  new: "新建仓", add: "加仓", trim: "减仓", removed: "清仓",
+  unchanged: "持平", unknown: "—",
 };
 const palette = ["#166968", "#41898b", "#6ea6a8", "#788ba6", "#a88d76", "#9fb4be"];
 const integer = new Intl.NumberFormat("zh-CN");
@@ -55,7 +55,7 @@ function mark(manager) {
   return `<span class="ih-mark" aria-hidden="true">${escapeHtml(manager.mark)}</span>`;
 }
 
-function renderOverview({ managers }) {
+function renderOverview({ managers, added }) {
   const cards = managers.map(manager => `
     <a class="ih-card" href="${base + manager.id}/">
       <div class="ih-identity">${mark(manager)}<div><h2>${escapeHtml(manager.name)}</h2><p>${escapeHtml(manager.entity)}</p></div></div>
@@ -71,9 +71,13 @@ function renderOverview({ managers }) {
     (b.filed || b.period).localeCompare(a.filed || a.period));
   root.innerHTML = `
     <header class="ih-hero">
-      <div><h1>投资人持仓</h1><p>查看知名投资机构的最新披露、主要持仓和两期股数变化。</p></div>
-      <div class="ih-hero-total"><span>跟踪主体</span><strong class="ih-metric">${managers.length}</strong><p>GuruTrack</p></div>
+      <div><h1>大师持仓</h1><p>查看知名投资机构的最新披露、主要持仓和两期股数变化。</p></div>
+      <div class="ih-hero-total">
+        <span>跟踪主体</span><strong class="ih-metric">${managers.length}</strong>
+        <button class="ih-add-manager" id="ih-add-manager" type="button">搜索大师</button>
+      </div>
     </header>
+    ${added ? `<p class="ih-added" role="status">已加入跟踪：${escapeHtml(added.name)}</p>` : ""}
     <section class="ih-grid" aria-label="跟踪主体">${cards}</section>
     ${recent.length ? `<section class="ih-panel">
       <div class="ih-panel-head"><h2>最新收录</h2></div>
@@ -85,7 +89,93 @@ function renderOverview({ managers }) {
         </tr>`).join("")}</tbody>
       </table></div>
     </section>` : ""}
-    <p class="ih-note">打开投资人详情时读取 GuruTrack 最新页面。总览显示本机上次读取的美股公开披露。</p>`;
+    <p class="ih-note">打开投资人详情时读取 GuruTrack 最新页面。总览显示本机上次读取的美股公开披露。</p>
+    <dialog id="ih-manager-dialog" class="ih-dialog" aria-labelledby="ih-dialog-title">
+      <div class="ih-dialog-head">
+        <h2 id="ih-dialog-title">搜索大师</h2>
+        <button class="ih-dialog-close" id="ih-close-manager" type="button" aria-label="关闭">×</button>
+      </div>
+      <form id="ih-manager-search" class="ih-manager-search">
+        <input id="ih-manager-query" type="search" required autofocus
+          aria-label="投资人或机构名称" placeholder="输入中文名、英文名或机构名">
+        <button type="submit">搜索 GuruTrack</button>
+      </form>
+      <p id="ih-manager-status" class="ih-manager-status" role="status"></p>
+      <ul id="ih-manager-results" class="ih-manager-results"></ul>
+    </dialog>`;
+  initManagerSearch(managers);
+  if (added) root.querySelector(`.ih-card[href="${base + added.id}/"]`)?.focus();
+}
+
+function initManagerSearch(managers) {
+  const dialog = document.getElementById("ih-manager-dialog");
+  const form = document.getElementById("ih-manager-search");
+  const query = document.getElementById("ih-manager-query");
+  const results = document.getElementById("ih-manager-results");
+  const status = document.getElementById("ih-manager-status");
+  let searchRequest;
+  let saving = false;
+  document.getElementById("ih-add-manager").addEventListener("click", () => dialog.showModal());
+  document.getElementById("ih-close-manager").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => searchRequest?.abort());
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (saving) return;
+    searchRequest?.abort();
+    results.replaceChildren();
+    const name = query.value.trim();
+    if (!name) {
+      status.textContent = "请输入投资人或机构名称。";
+      return;
+    }
+    const request = new AbortController();
+    searchRequest = request;
+    status.textContent = "正在搜索 GuruTrack…";
+    try {
+      const params = new URLSearchParams({ q: name });
+      const payload = await requestHoldings("managers/search?" + params, { signal: request.signal });
+      if (request.signal.aborted) return;
+      results.innerHTML = payload.results.map(item => `
+        <li class="ih-manager-result">
+          <div>
+            <strong>${escapeHtml(item.name)}</strong>
+            <p>${escapeHtml(item.entity)}${item.name_en ? " · " + escapeHtml(item.name_en) : ""}</p>
+            ${externalLink(item.source, "GuruTrack 资料")}
+          </div>
+          ${item.tracked ? '<span class="ih-chip">已跟踪</span>' :
+            `<button type="button" data-follow="${escapeHtml(item.slug)}">添加跟踪</button>`}
+        </li>`).join("");
+      status.textContent = payload.results.length ? "找到 " + payload.results.length + " 个匹配结果。" :
+        "GuruTrack 目录里没有匹配结果。";
+    } catch (error) {
+      if (!request.signal.aborted) status.textContent = error.message;
+    }
+  });
+
+  results.addEventListener("click", async event => {
+    const button = event.target.closest("[data-follow]");
+    if (!button || saving) return;
+    saving = true;
+    button.disabled = true;
+    status.textContent = "正在加入跟踪…";
+    try {
+      const { manager } = await requestHoldings("managers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: button.dataset.follow }),
+      });
+      const updated = managers.some(item => item.id === manager.id)
+        ? managers : [...managers, { ...manager, top: [] }];
+      dialog.close();
+      renderOverview({ managers: updated, added: manager });
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    } finally {
+      saving = false;
+    }
+  });
 }
 
 function hero(manager, report) {
@@ -95,7 +185,7 @@ function hero(manager, report) {
     ${report.quote_date ? `<span>行情截至 ${report.quote_date}</span>` : ""}`;
   return `<header class="ih-hero">
     <div>
-      <a class="ih-crumb" href="${base}">← 投资人持仓</a>
+      <a class="ih-crumb" href="${base}">← 大师持仓</a>
       <div class="ih-identity">${mark(manager)}<div><h1>${escapeHtml(manager.name)}</h1><p>${escapeHtml(manager.entity)}</p></div></div>
       <div class="ih-source-line"><span>${manager.scope}</span>${periodInfo}${sourceLinks}</div>
     </div>
@@ -310,14 +400,29 @@ function renderDetail({ manager, report, history, manager_choices, stale }) {
   updateTable();
 }
 
-async function loadHoldings() {
-  const response = await fetch("/api" + base + (managerId || "") + location.search);
-  const payload = await response.json();
+async function requestHoldings(path, options) {
+  const response = await fetch("/api" + base + path, options);
+  if (!response.headers.get("content-type")?.includes("application/json")) {
+    throw new Error(response.ok || response.status === 404
+      ? "本地服务尚未加载大师持仓接口，请重启 MarketShow 后刷新页面。"
+      : "大师持仓服务暂时不可用，请稍后重试。");
+  }
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("暂时无法读取大师持仓接口返回的数据，请稍后重试。");
+  }
   if (!response.ok) throw new Error(payload.error || "暂时无法读取持仓数据");
+  return payload;
+}
+
+async function loadHoldings() {
+  const payload = await requestHoldings((managerId || "") + location.search);
   if (managerId) renderDetail(payload);
   else renderOverview(payload);
 }
 
 loadHoldings().catch(error => {
-  root.innerHTML = `<p class="ih-state" role="status">${escapeHtml(error.message)}。 <a href="${base}">返回投资人持仓</a></p>`;
+  root.innerHTML = `<p class="ih-state" role="status">${escapeHtml(error.message)}。 <a href="${base}">返回大师持仓</a></p>`;
 });

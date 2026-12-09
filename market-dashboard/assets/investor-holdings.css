@@ -44,6 +44,42 @@
 .ih-hero-total { border-left: 1px solid #416072; padding-left: 30px; min-width: 218px; }
 .ih-hero-total span { color: #bdcfdb; font-size: 13px; }
 .ih-hero-total strong { display: block; font-size: clamp(29px, 3vw, 40px); line-height: 1.25; letter-spacing: -.04em; }
+.ih-hero .ih-add-manager {
+  margin-top: 9px; padding: 6px 12px; border: 1px solid #baeee0; border-radius: 7px;
+  background: #e2f3ef; color: #13544e; font-weight: 650;
+}
+.ih-hero .ih-add-manager:hover { background: #fff; }
+.ih-shell .ih-added { margin: 0 0 14px; color: var(--accent); }
+.ih-dialog {
+  width: min(540px, calc(100% - 24px)); max-height: min(600px, calc(100% - 24px));
+  overflow: auto; padding: 20px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--paper); color: var(--ink);
+}
+.ih-dialog::backdrop { background: #11243880; }
+.ih-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.ih-dialog-head h2 { font-size: 20px; }
+.ih-dialog-close { border: 0; border-radius: 6px; background: transparent; min-width: 32px; min-height: 32px; }
+.ih-dialog-head .ih-dialog-close { font-size: 23px; line-height: 1; }
+.ih-dialog-close:hover { background: #eef4f5; }
+.ih-manager-search { display: flex; flex-wrap: wrap; gap: 8px; }
+.ih-manager-search input {
+  flex: 1 1 200px; min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; background: #fff;
+}
+.ih-manager-search button, .ih-manager-result button {
+  border: 1px solid #146359; border-radius: 7px; padding: 6px 10px;
+  background: #166b61; color: #fff; font-weight: 650;
+}
+.ih-manager-search button:hover, .ih-manager-result button:hover { background: #11584f; }
+.ih-manager-result button:disabled { opacity: .6; cursor: wait; }
+.ih-dialog .ih-manager-status { margin-top: 12px; color: var(--muted); }
+.ih-manager-status:empty { display: none; }
+.ih-manager-results { margin: 0; padding: 0; list-style: none; }
+.ih-manager-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 0; }
+.ih-manager-result + .ih-manager-result { border-top: 1px solid var(--line); }
+.ih-manager-result > div { min-width: 0; }
+.ih-manager-result p, .ih-manager-result a { font-size: 12px; }
+.ih-manager-result p { color: var(--muted); overflow-wrap: anywhere; }
+.ih-manager-result button, .ih-manager-result .ih-chip { flex: none; }
 .ih-source-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; color: #bdcfdb; font-size: 13px; }
 .ih-identity { display: flex; align-items: center; gap: 15px; }
 .ih-mark {
@@ -111,9 +147,21 @@
 .ih-stock { min-width: 170px; max-width: 265px; }
 .ih-stock strong { font-weight: 720; }
 .ih-stock small { display: block; color: var(--muted); overflow-wrap: anywhere; }
-.ih-action { white-space: nowrap; background: #eff2f5; color: var(--muted); padding: 3px 7px; border-radius: 5px; font-size: 12px; }
-.ih-action[data-action="new"], .ih-action[data-action="add"] { color: var(--gain); background: #fbede9; }
-.ih-action[data-action="removed"], .ih-action[data-action="trim"] { color: var(--loss); background: #e2f2ec; }
+.ih-action {
+  display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; white-space: nowrap;
+  background: #eef1f4; color: #526176; padding: 1px 7px; border-radius: 5px; font-size: 12px; line-height: 18px;
+}
+.ih-action[data-action="new"], .ih-action[data-action="add"] {
+  color: #ce2218; background: #fcebea; font-weight: 650;
+}
+.ih-action[data-action="removed"], .ih-action[data-action="trim"] {
+  color: #087a53; background: #e3f3ec; font-weight: 650;
+}
+.ih-action[data-action="add"]::before, .ih-action[data-action="trim"]::before {
+  content: ""; flex: none; width: 0; height: 0; border-inline: 5px solid transparent;
+}
+.ih-action[data-action="add"]::before { border-bottom: 9px solid currentColor; }
+.ih-action[data-action="trim"]::before { border-top: 9px solid currentColor; }
 .ih-positive { color: var(--gain); }
 .ih-negative { color: var(--loss); }
 .ih-paging { border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; padding: 10px 17px; gap: 8px; }

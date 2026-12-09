@@ -1,4 +1,4 @@
-"""A股恐惧贪婪指数：采集长历史数据、双支柱模型计算与交互式页面渲染。"""
+"""A股恐惧贪婪指数与CNN美股指数：数据采集、计算与同页交互式展示。"""
 from __future__ import annotations
 
 import argparse
@@ -16,6 +16,7 @@ import pandas as pd
 import requests
 
 from market_capital_risk_appetite import _market_margin_history
+from market_cnn_fear_greed import load_cnn_market_data, render_cnn_panel
 
 
 TENCENT_KLINE_URLS = (
@@ -763,6 +764,9 @@ FEAR_GREED_SCRIPT = r"""<script>
   function createInteractiveChart(cfg){
     var svg=document.getElementById(cfg.svgId);
     if(!svg)return null;
+    var dates=cfg.dates||payload.dates;
+    var maxIndex=dates.length-1;
+    if(maxIndex<1)return null;
     var W=1080,H=cfg.height||380,L=cfg.leftPad||56,R=cfg.rightPad||62,T=24,B=42;
     var PW=W-L-R,PH=H-T-B;
     var minSpan=Math.min(20,maxIndex);
@@ -781,6 +785,7 @@ FEAR_GREED_SCRIPT = r"""<script>
     var rangeEl=section?section.querySelector("[data-chart-range]"):null;
     var resetBtn=section?section.querySelector("[data-chart-reset]"):null;
     var rangeButtons=section?section.querySelectorAll("[data-range-days]"):[];
+    var periodButtons=section?section.querySelectorAll("[data-range-period]"):[];
     var toggles=section?section.querySelectorAll("[data-series-toggle]"):[];
 
     var visible={};
@@ -793,11 +798,12 @@ FEAR_GREED_SCRIPT = r"""<script>
     function yForRight(v){return T+((rightMax-v)/Math.max(rightMax-rightMin,1e-9))*PH}
 
     function buildPath(arr,i0,i1,yFn){
-      var cmds=[];
+      var cmds=[],connected=false;
       for(var i=i0;i<=i1;i++){
         var v=arr[i];
-        if(v===null||v===undefined||isNaN(v))continue;
-        cmds.push((cmds.length?"L":"M")+xFor(i).toFixed(1)+","+yFn(v).toFixed(1));
+        if(v===null||v===undefined||isNaN(v)){connected=false;continue}
+        cmds.push((connected?"L":"M")+xFor(i).toFixed(1)+","+yFn(v).toFixed(1));
+        connected=true;
       }
       return cmds.join(" ");
     }
@@ -824,6 +830,21 @@ FEAR_GREED_SCRIPT = r"""<script>
           ||(target!=="all"&&Math.abs(span-Number(target))<=3&&viewEnd>=maxIndex-1);
         btn.setAttribute("aria-pressed",String(active));
       });
+      periodButtons.forEach(function(btn){
+        var start=periodStart(btn.getAttribute("data-range-period"));
+        btn.setAttribute("aria-pressed",String(Math.abs(viewStart-start)<0.5&&viewEnd===maxIndex));
+      });
+    }
+
+    function periodStart(period){
+      if(period==="all")return 0;
+      var end=new Date(dates[maxIndex]+"T00:00:00Z");
+      if(period==="ytd")end=new Date(Date.UTC(end.getUTCFullYear(),0,1));
+      else if(period==="6m")end.setUTCMonth(end.getUTCMonth()-6);
+      else end.setUTCFullYear(end.getUTCFullYear()-Number(period.replace("y","")));
+      var cutoff=end.toISOString().slice(0,10);
+      var index=dates.findIndex(function(day){return day>=cutoff});
+      return Math.min(maxIndex-1,Math.max(0,index));
     }
 
     function render(){
@@ -912,11 +933,12 @@ FEAR_GREED_SCRIPT = r"""<script>
       cfg.series.forEach(function(s){
         if(!visible[s.key])return;
         var val=s.values[idx];
+        var label=s.ratings?s.ratings[idx]:moodLabel(val);
         var formatted=s.axis==="right"
           ? fmt(val,2)+" 点"
-          : (s.withMood? fmt(val,2)+" 分 ("+moodLabel(val)+")" : fmt(val,2)+" 分");
-        var dotColor=s.dynamicMoodColor?moodColor(val):s.color;
-        var valColor=s.dynamicMoodColor?moodColor(val):null;
+          : (s.withMood? fmt(val,2)+" 分 ("+label+")" : fmt(val,2)+" 分");
+        var dotColor=s.ratingColors?s.ratingColors[label]:(s.dynamicMoodColor?moodColor(val):s.color);
+        var valColor=s.ratingColors?dotColor:(s.dynamicMoodColor?moodColor(val):null);
         rows.push({name:s.name,color:dotColor,value:formatted,valueColor:valColor});
       });
       showTip(cfg.title,dates[idx],rows,clientX,clientY);
@@ -952,6 +974,12 @@ FEAR_GREED_SCRIPT = r"""<script>
       if(crosshair)crosshair.setAttribute("hidden","");
       hideTip();
     });
+    svg.addEventListener("touchstart",function(event){
+      if(event.touches.length===1)updateHover(event.touches[0].clientX,event.touches[0].clientY);
+    },{passive:true});
+    svg.addEventListener("touchmove",function(event){
+      if(event.touches.length===1)updateHover(event.touches[0].clientX,event.touches[0].clientY);
+    },{passive:true});
     window.addEventListener("mousemove",function(event){
       if(!dragging)return;
       var dx=event.clientX-dragX;
@@ -995,6 +1023,14 @@ FEAR_GREED_SCRIPT = r"""<script>
         render();
       });
     });
+    periodButtons.forEach(function(btn){
+      btn.addEventListener("click",function(){
+        viewStart=periodStart(btn.getAttribute("data-range-period"));
+        viewEnd=maxIndex;
+        hideTip();
+        render();
+      });
+    });
 
     toggles.forEach(function(btn){
       btn.addEventListener("click",function(){
@@ -1005,6 +1041,7 @@ FEAR_GREED_SCRIPT = r"""<script>
       });
     });
 
+    if(cfg.defaultPeriod)viewStart=periodStart(cfg.defaultPeriod);
     render();
     return {render:render};
   }
@@ -1060,6 +1097,48 @@ FEAR_GREED_SCRIPT = r"""<script>
     ]
   });
 
+  if(payload.us&&payload.us.dates.length>1){
+    createInteractiveChart({
+      svgId:"cnn-main-svg",title:"CNN Business 恐慌贪婪指数",dates:payload.us.dates,
+      height:420,leftPad:98,rightPad:88,defaultPeriod:"5y",
+      rightSeries:{values:payload.us.sp500},
+      series:[
+        {key:"cnn",name:"CNN 恐慌贪婪指数",values:payload.us.fg,ratings:payload.us.ratings,withMood:true,
+          ratingColors:{"极度恐慌":"#10b981","恐慌":"#84cc16","中性":"#eab308","贪婪":"#f97316","极度贪婪":"#c81e1e"}},
+        {key:"sp500",name:"标普 500 收盘",color:"#f15a43",values:payload.us.sp500,axis:"right"}
+      ]
+    });
+  }
+
+  function selectMarket(market){
+    market=market==="us"?"us":"cn";
+    document.querySelectorAll("[data-fg-market]").forEach(function(tab){
+      var active=tab.getAttribute("data-fg-market")===market;
+      tab.setAttribute("aria-selected",String(active));
+      tab.tabIndex=active?0:-1;
+    });
+    document.getElementById("fg-panel-cn").hidden=market!=="cn";
+    document.getElementById("fg-panel-us").hidden=market!=="us";
+    document.title=market==="us"?"美股 CNN Business 恐慌贪婪指数":"A股恐惧贪婪指数";
+    hideTip();
+  }
+  document.querySelectorAll("[data-fg-market]").forEach(function(tab){
+    tab.addEventListener("click",function(){
+      var market=tab.getAttribute("data-fg-market");
+      window.history.replaceState(null,"","#"+market);
+      selectMarket(market);
+    });
+    tab.addEventListener("keydown",function(event){
+      if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
+      event.preventDefault();
+      var market=event.key==="Home"?"cn":event.key==="End"?"us":tab.getAttribute("data-fg-market")==="cn"?"us":"cn";
+      document.querySelector('[data-fg-market="'+market+'"]').click();
+      document.getElementById("fg-tab-"+market).focus();
+    });
+  });
+  window.addEventListener("hashchange",function(){selectMarket(window.location.hash.slice(1))});
+  selectMarket(window.location.hash.slice(1));
+
   // 前端一键导出完整 CSV
   var csvBtn=document.getElementById("fg-download-csv");
   if(csvBtn){
@@ -1095,8 +1174,11 @@ def render_fear_greed_page(
     frame: pd.DataFrame,
     meta: dict,
     output_html: Path = DEFAULT_OUTPUT_HTML,
+    us_payload: dict | None = None,
 ) -> None:
-    """渲染独立单文件 A股恐惧贪婪指数 HTML。"""
+    """渲染支持A股与CNN美股切换的单文件 HTML。"""
+    us_payload = us_payload or {}
+    us_panel = render_cnn_panel(us_payload)
     fg_label, fg_cls, _ = mood_meta(meta["fear_greed_index"])
     short_label, short_cls, _ = mood_meta(meta["short_sentiment_score"])
     pressure_label, pressure_cls, _ = mood_meta(meta["broad_pressure_score"])
@@ -1153,6 +1235,7 @@ def render_fear_greed_page(
 
     payload_json = json.dumps(
         {
+            "us": {key: us_payload.get(key, []) for key in ("dates", "fg", "ratings", "sp500")},
             "dates": [d.strftime("%Y-%m-%d") for d in frame["date"]],
             "fg": _series_to_json_list(frame["fear_greed_index"]),
             "short": _series_to_json_list(frame["short_sentiment_score"]),
@@ -1261,11 +1344,28 @@ th{{color:#68778d;font-weight:500}}td.num,th.num{{text-align:right;font-variant-
 .fg-tip-row span{{display:inline-flex;align-items:center;gap:6px;color:#475569}}
 .fg-tip-row i{{width:8px;height:8px;border-radius:50%;display:inline-block}}
 .fg-note{{font-size:12px;color:#68778d;line-height:1.6;margin:10px 0 0}}
+.fg-market-tabs{{display:flex;gap:6px;border-bottom:1px solid #d9e3f0;margin:0 0 22px;padding-bottom:10px}}
+.fg-market-tabs button{{border:0;border-radius:8px;padding:10px 20px;background:transparent;font:inherit;font-weight:700;color:#68778d;cursor:pointer}}
+.fg-market-tabs button[aria-selected="true"]{{background:#182b49;color:#fff}}
+.fg-market-tabs button:focus-visible{{outline:2px solid #2563eb;outline-offset:3px}}
+[role="tabpanel"][hidden]{{display:none}}
+.fg-us-legend{{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:10px}}
+.fg-us-chart-scroll{{overflow-x:auto}}
+.fg-us-sources a{{color:#2869b2}}
+#cnn-main-svg{{min-width:700px}}
+#fg-panel-us .fg-method-body h2{{margin-top:18px}}
+#fg-panel-us .fg-method-body h2:first-child{{margin-top:0}}
+#fg-panel-us .fg-card .val{{font-size:26px}}
 @media(max-width:960px){{.fg-kpis{{grid-template-columns:repeat(2,1fr)}}.fg-subgrid-5{{grid-template-columns:repeat(2,1fr)}}.fg-subgrid-6{{grid-template-columns:repeat(2,1fr)}}}}
 @media(max-width:600px){{.fg-kpis,.fg-subgrid-5,.fg-subgrid-6{{grid-template-columns:1fr}}}}
 </style>
 <body><main>
 <!-- SITE_NAVIGATION -->
+<div class="fg-market-tabs" role="tablist" aria-label="选择恐惧贪婪指数市场">
+  <button type="button" role="tab" id="fg-tab-cn" data-fg-market="cn" aria-selected="true" aria-controls="fg-panel-cn">A股</button>
+  <button type="button" role="tab" id="fg-tab-us" data-fg-market="us" aria-selected="false" aria-controls="fg-panel-us" tabindex="-1">美股 · CNN Business</button>
+</div>
+<div id="fg-panel-cn" role="tabpanel" aria-labelledby="fg-tab-cn">
 <div class="fg-top-bar">
   <div><h1>A股恐惧贪婪指数</h1><p class="sub" style="margin:4px 0 0">双支柱合成模型（短期市场情绪 50% + 五宽基价格压力 50%）· 统一历史自 {meta["first_date"]} 起（共 {meta["total_days"]:,} 个交易日）</p></div>
   <a class="fg-back-link" href="/">← 返回市场情绪仪表盘</a>
@@ -1466,6 +1566,8 @@ th{{color:#68778d;font-weight:500}}td.num,th.num{{text-align:right;font-variant-
   </div>
 </details>
 
+</div>
+{us_panel}
 <div id="fg-popover" class="fg-popover" hidden>
   <div class="fg-popover-head"><strong data-tip-title></strong><small data-tip-date></small></div>
   <div data-tip-rows></div>
@@ -1501,12 +1603,13 @@ def build_fear_greed(
         sentiment_intraday_path=sentiment_intraday,
     )
     save_history_csv(frame, output_csv)
-    render_fear_greed_page(frame, meta, output_html)
+    us_payload = load_cnn_market_data(output_html.with_name("market_cnn_fear_greed_cache.json"), force=force)
+    render_fear_greed_page(frame, meta, output_html, us_payload=us_payload)
     return meta
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="生成 A股恐惧贪婪指数")
+    parser = argparse.ArgumentParser(description="生成 A股与CNN美股恐惧贪婪指数")
     parser.add_argument("--force", action="store_true", help="强制全量重拉历史缓存")
     parser.add_argument("--backfill-breadth", action="store_true", help="回溯2015年至今全市场宽度与涨跌停真实历史")
     parser.add_argument("--workers", type=int, default=24, help="回溯全市场日K的并发线程数")

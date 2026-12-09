@@ -27,7 +27,7 @@ from market_etf_monitor import DB_PATH as ETF_DB_PATH
 from market_etf_monitor import dashboard_data as etf_dashboard_data
 from market_etf_monitor import evidence_data, replay_data, start_collector
 from market_financial_tracker import build_financial_tracker_payload, save_financial_override
-from market_gurutrack_holdings import SLUGS as HOLDINGS_MANAGERS, GuruTrackUnavailable
+from market_gurutrack_holdings import GuruTrackUnavailable, add_manager, search_managers, tracked_managers
 from market_gurutrack_holdings import detail as holdings_detail, overview as holdings_overview
 
 
@@ -49,6 +49,7 @@ SITE_ASSETS = {
 def site_navigation(active):
     indicator_links = (
         ("fear-greed", "/fear-greed/", "恐惧贪婪指数"),
+        ("us-valuation-credit", "/us-valuation-credit/", "美股估值与信用"),
         ("buffett", "/buffett-index/", "巴菲特指数"),
         ("equity-bond", "/equity-bond-spread/", "股债利差"),
         ("m1-m2", "/m1-m2/", "M1/M2货币供应"),
@@ -75,7 +76,7 @@ def site_navigation(active):
         + _nav_link("indices", "/indices/", "指数估值")
         + _nav_link("etf-monitor", "/etf-monitor/", "汪汪队ETF买盘")
         + _nav_link("financial-tracker", "/financial-tracker/", "财报跟踪")
-        + _nav_link("investor-holdings", "/investor-holdings/", "投资人持仓")
+        + _nav_link("investor-holdings", "/investor-holdings/", "大师持仓")
     )
     dropdown_script = (
         "<script>(function(){if(window.__marketNavBound)return;window.__marketNavBound=true;"
@@ -1071,13 +1072,33 @@ class WatchlistHandler(BaseHTTPRequestHandler):
         if path in SITE_ASSETS:
             self._send_body((SITE_ROOT / path.lstrip("/")).read_bytes(), SITE_ASSETS[path])
             return
+        if path == "/api/investor-holdings/managers/search":
+            query = parse_qs(parsed.query).get("q", [""])[0]
+            try:
+                results = search_managers(query)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+            except GuruTrackUnavailable as error:
+                self.log_message("GuruTrack directory: %s", error)
+                self._send_json({"error": "暂时无法读取 GuruTrack 投资人目录"}, 502)
+            except (OSError, sqlite3.Error) as error:
+                self.log_message("Investor holdings: %s", error)
+                self._send_json({"error": "暂时无法读取跟踪列表"}, 503)
+            else:
+                self._send_json({"results": results})
+            return
         holdings_route = re.fullmatch(r"(/api)?/investor-holdings(?:/([a-z0-9-]+))?/?", path)
         if holdings_route:
             api, manager = holdings_route.groups()
-            if manager and manager not in HOLDINGS_MANAGERS:
-                self.send_error(404, "Unknown holdings manager")
-                return
             if not api:
+                try:
+                    if manager and manager not in tracked_managers():
+                        self.send_error(404, "Unknown holdings manager")
+                        return
+                except (OSError, sqlite3.Error) as error:
+                    self.log_message("Investor holdings: %s", error)
+                    self.send_error(503, "Holdings list unavailable")
+                    return
                 page = (TEMPLATE_DIR / "market_investor_holdings.html").read_text(encoding="utf-8")
                 self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("investor-holdings")).encode("utf-8"))
                 return
@@ -1085,7 +1106,7 @@ class WatchlistHandler(BaseHTTPRequestHandler):
             try:
                 payload = holdings_detail(manager, period) if manager else holdings_overview()
             except KeyError:
-                self._send_json({"error": "该报告期尚未收录"}, 404)
+                self._send_json({"error": "该投资人或报告期尚未收录"}, 404)
             except GuruTrackUnavailable as error:
                 self.log_message("GuruTrack holdings: %s", error)
                 self._send_json({"error": "GuruTrack 暂未提供可读取的持仓明细"}, 502)
@@ -1094,6 +1115,9 @@ class WatchlistHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "暂时无法读取持仓缓存"}, 503)
             else:
                 self._send_json(payload)
+            return
+        if path.startswith("/api/investor-holdings/"):
+            self._send_json({"error": "大师持仓接口不存在"}, 404)
             return
         if path in ("/etf-monitor", "/etf-monitor/"):
             page = (TEMPLATE_DIR / "market_etf_monitor.html").read_text(encoding="utf-8")
@@ -1199,6 +1223,18 @@ class WatchlistHandler(BaseHTTPRequestHandler):
                 page.replace("<!-- SITE_NAVIGATION -->", site_navigation("fear-greed")).encode("utf-8")
             )
             return
+        if path in ("/us-valuation-credit", "/us-valuation-credit/", "/market_us_valuation_credit.html"):
+            generated = self.server.dashboard_path.with_name("market_us_valuation_credit.html")
+            try:
+                page = generated.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                self.send_error(404, "US valuation and credit page has not been generated yet")
+                return
+            except OSError as error:
+                self.send_error(500, str(error))
+                return
+            self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("us-valuation-credit")).encode("utf-8"))
+            return
         if path in ("/equity-bond-spread", "/equity-bond-spread/", "/market_hs300_equity_bond.html"):
             eb_path = self.server.dashboard_path.with_name("market_hs300_equity_bond.html")
             try:
@@ -1295,6 +1331,31 @@ class WatchlistHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/investor-holdings/managers":
+            if self.headers.get_content_type() != "application/json":
+                self._send_json({"error": "请提交 JSON 请求"}, 415)
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 65536:
+                    raise ValueError("无效的请求长度")
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError("无效的请求内容")
+                manager = add_manager(payload.get("slug"))
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+            except KeyError:
+                self._send_json({"error": "GuruTrack 目录中未找到该投资人"}, 404)
+            except GuruTrackUnavailable as error:
+                self.log_message("GuruTrack directory: %s", error)
+                self._send_json({"error": "暂时无法核对 GuruTrack 投资人目录"}, 502)
+            except (OSError, sqlite3.Error) as error:
+                self.log_message("Investor holdings: %s", error)
+                self._send_json({"error": "暂时无法保存跟踪列表"}, 503)
+            else:
+                self._send_json({"manager": manager})
+            return
         if path == "/api/financial-tracker/override":
             try:
                 length = min(int(self.headers.get("Content-Length") or 0), 65536)
