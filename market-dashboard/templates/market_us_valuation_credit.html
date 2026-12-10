@@ -43,9 +43,10 @@ main{max-width:1180px;margin:auto;padding:24px 20px 52px}h1,h2,h3,p{margin:0}h1{
 .mode-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 6px}
 .buffett-legend{display:flex;gap:14px;font-size:12px;flex-wrap:wrap;color:#55677d}
 .buffett-badge{display:inline-block;margin-left:8px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;vertical-align:middle}
-.vol-legend-bands{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0 4px;font-size:12px;color:#55677d;font-variant-numeric:tabular-nums}
-.vol-legend-bands span{display:inline-flex;align-items:center;gap:5px}
-.vol-legend-bands i{display:inline-block;width:10px;height:10px;border-radius:2px}
+.rating-legend{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0 4px;font-size:12px;color:#55677d;font-variant-numeric:tabular-nums}
+.rating-legend span{display:inline-flex;align-items:center;gap:5px}
+.rating-legend i{display:inline-block;width:10px;height:10px;border-radius:2px}
+.credit-value{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.credit-value .buffett-badge{margin-left:0}
 .buffett-summary{font-size:12px;color:#43546a;margin-top:4px;font-variant-numeric:tabular-nums}
 .buffett-anchor{margin-top:12px;padding:10px 12px;background:#f4f7fa;border-left:3px solid #176b78;border-radius:0 6px 6px 0;font-size:13px;color:#243e56}
 .formula{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0;padding:12px 16px;background:#f4f7fa;border:1px solid #e3e9ee;border-radius:8px;color:#182b49;font-size:15px}
@@ -115,8 +116,8 @@ main{max-width:1180px;margin:auto;padding:24px 20px 52px}h1,h2,h3,p{margin:0}h1{
 <div id="sentiment-signals"></div></section>
 <section class="dimension" id="positioning"><h2>仓位 · Positioning</h2>
 <div id="positioning-signals"></div></section>
-<section class="dimension" id="credit"><h2>信用 · Credit</h2>
-  <article class="card credit" id="credit-card"><div class="card-head"><h2>高收益债信用利差 · HY OAS</h2><span class="date"></span></div><div class="value"></div><p class="metric"></p><p class="status"></p></article>
+<section class="dimension" id="credit"><h2>信用与宏观流动性 · Credit &amp; Macro Liquidity</h2>
+  <article class="card credit" id="credit-card"><div class="card-head"><h2>高收益债信用利差 · HY OAS</h2><span class="date"></span></div><div class="credit-value"><div class="value"></div></div><p class="metric"></p><p class="status"></p></article>
 <section class="chart-panel credit" id="credit-panel">
   <div class="range-head"><h2>美国高收益债期权调整利差<small>HY OAS · High Yield Option-Adjusted Spread</small></h2><div class="ranges" aria-label="信用利差时间范围" role="group">
     <button data-months="3">近 3 个月</button><button data-months="12" aria-pressed="true">近 1 年</button><button data-months="0">全部</button></div></div>
@@ -125,13 +126,13 @@ main{max-width:1180px;margin:auto;padding:24px 20px 52px}h1,h2,h3,p{margin:0}h1{
   <p><strong>美国高收益债期权调整利差（HY OAS，全称 High Yield Option-Adjusted Spread）</strong>，衡量的是美国非投资级债券（俗称“垃圾债”，信用评级低于 BBB-）收益率与同期限美国国债收益率之间的差值，并剔除了债券内含期权条款的干扰，以纯粹反映市场对<strong>企业违约风险与流动性风险</strong>的定价。</p>
   <p>在华尔街，HY OAS 被称为股市的“煤矿里的金丝雀”。股票投资者往往容易被宏大叙事和增长预期左右，而债券投资者上行空间有限、下行可能血本无归，因此他们对宏观衰退和企业现金流恶化通常更敏感、反应也更早。</p>
   <div class="table-wrap" tabindex="0" role="region" aria-label="HY OAS区间与信用环境参考表，可横向滚动">
-    <table class="reference-table hy-ranges"><caption>HY OAS 区间与信用环境（原图摘录）</caption>
+    <table class="reference-table hy-ranges"><caption>HY OAS 区间与信用环境</caption>
       <thead><tr><th scope="col">HY OAS 区间</th><th scope="col">信用环境定性</th><th scope="col">市场含义与对应策略</th></tr></thead>
       <tbody>
         <tr><th scope="row">低于 3.5%<br>（350 bp）</th><td>极度宽松 / 自满</td><td><strong>防御预警区。</strong>说明资金极度泛滥，投资者对违约风险几乎不要求额外补偿（安全边际极薄）。此时信用债性价比极低，股市往往处于牛市中后期，容错率下降。</td></tr>
-        <tr><th scope="row">3.5%–5.0%<br>（350–500 bp）</th><td>中性 / 常态</td><td><strong>经济温和扩张区。</strong>企业再融资顺畅，违约率处于正常水平，信用市场未发出系统性风险信号。</td></tr>
-        <tr><th scope="row">5.0%–7.0%<br>（500–700 bp）</th><td>信用收紧 / 压力显现</td><td><strong>衰退预警区。</strong>通常伴随经济放缓或流动性收紧，低资质企业借新还旧开始困难，股市大概率出现明显回调或剧烈震荡。</td></tr>
-        <tr><th scope="row">高于 8.0%–10.0%<br>（800–1,000 bp）</th><td>信用冻结 / 恐慌踩踏</td><td><strong>危机与黄金坑。</strong>历史上仅在 2008 年金融危机、2020 年疫情崩盘等极端流动性危机中出现，伴随机构被迫抛售，往往对应价值投资者的长期战略买点。</td></tr>
+        <tr><th scope="row">3.5% 至低于 5.0%<br>（350 至低于 500 bp）</th><td>中性 / 常态</td><td><strong>经济温和扩张区。</strong>企业再融资顺畅，违约率处于正常水平，信用市场未发出系统性风险信号。</td></tr>
+        <tr><th scope="row">5.0% 至低于 8.0%<br>（500 至低于 800 bp）</th><td>信用收紧 / 压力显现</td><td><strong>衰退预警区。</strong>通常伴随经济放缓或流动性收紧，低资质企业借新还旧开始困难，股市大概率出现明显回调或剧烈震荡。</td></tr>
+        <tr><th scope="row">8.0% 及以上<br>（800 bp 及以上）</th><td>信用冻结 / 恐慌踩踏</td><td><strong>危机与黄金坑。</strong>历史上仅在 2008 年金融危机、2020 年疫情崩盘等极端流动性危机中出现，伴随机构被迫抛售，往往对应价值投资者的长期战略买点。</td></tr>
       </tbody>
     </table>
   </div>
@@ -270,15 +271,15 @@ main{max-width:1180px;margin:auto;padding:24px 20px 52px}h1,h2,h3,p{margin:0}h1{
           <td><strong>历史极低区。</strong>代表前十大权重巨头对大盘的拉动达到极端水平，普通个股严重跑输。例如 2026 年 10 月初一度跌至 0.271（2003 年以来新低）。此时市场脆弱性较高，但往往也是风格均值回归的酝酿区。</td>
         </tr>
         <tr>
-          <th scope="row">0.28 – 0.31</th><td>权重股主导 / 偏窄</td>
+          <th scope="row">0.28 至低于 0.31</th><td>权重股主导 / 偏窄</td>
           <td><strong>低位震荡或修复区。</strong>科技与超大盘成长股仍占据明显优势。截至 2026 年 12 月初，该比值反弹至 0.301 附近，说明市场正从极端抱团向温和扩散修复。</td>
         </tr>
         <tr>
-          <th scope="row">0.31 – 0.35</th><td>风格相对均衡</td>
+          <th scope="row">0.31 至低于 0.36</th><td>风格相对均衡</td>
           <td><strong>历史中枢区。</strong>权重股与普通个股轮动较健康，大盘涨跌不完全依赖少数几家巨头。</td>
         </tr>
         <tr>
-          <th scope="row">高于 0.36 – 0.39</th><td>普涨 / 中小盘占优</td>
+          <th scope="row">0.36 及以上</th><td>普涨 / 中小盘占优</td>
           <td><strong>历史高位区（2015 年峰值约 0.394）。</strong>通常出现在实体经济强劲复苏、价值股与工业/金融板块全面跑赢科技巨头的周期阶段。</td>
         </tr>
       </tbody>
@@ -304,13 +305,90 @@ function buffettZone(v){
   if(v<172)return["温和偏贵","#9a5b13","#fffaeb"];
   return["显著高估","#b42318","#fef3f2"];
 }
-function volZone(v){
-  if(v==null)return["—","#55677d","#f4f6f9","#176b78"];
-  if(v<0.85)return["深度升水（陡峭）","#047857","#ecfdf5","#10b981"];
-  if(v<0.95)return["正常升水","#4d7c0f","#f7fee7","#84cc16"];
-  if(v<1.00)return["升水收窄（警戒）","#a16207","#fefce8","#eab308"];
-  if(v<1.15)return["显著倒挂 (贴水)","#c2410c","#fff7ed","#f97316"];
-  return["深度倒挂 / 恐慌极值","#b91c1c","#fef2f2","#c81e1e"];
+const chartRatings={
+  vol:{tipLabel:"区间状态",digits:2,minPad:0.02,bands:[
+    {min:null,label:"深度升水（陡峭）",fg:"#047857",bg:"#ecfdf5",color:"#10b981"},
+    {min:0.85,label:"正常升水",fg:"#4d7c0f",bg:"#f7fee7",color:"#84cc16",thresholdColor:"#10b981"},
+    {min:0.95,label:"升水收窄（警戒）",fg:"#a16207",bg:"#fefce8",color:"#eab308",thresholdColor:"#ca8a04"},
+    {min:1.00,label:"显著倒挂 (贴水)",fg:"#c2410c",bg:"#fff7ed",color:"#f97316"},
+    {min:1.15,label:"深度倒挂 / 恐慌极值",legendLabel:"深度倒挂",fg:"#b91c1c",bg:"#fef2f2",color:"#c81e1e"}
+  ]},
+  breadth:{tipLabel:"市场结构状态",digits:2,minPad:0.002,bands:[
+    {min:null,label:"极端头部抱团",fg:"#b91c1c",bg:"#fef2f2",color:"#c81e1e"},
+    {min:0.28,label:"权重股主导 / 偏窄",fg:"#c2410c",bg:"#fff7ed",color:"#f97316"},
+    {min:0.31,label:"风格相对均衡",fg:"#24537c",bg:"#eff6ff",color:"#4477a6"},
+    {min:0.36,label:"普涨 / 中小盘占优",fg:"#047857",bg:"#ecfdf5",color:"#10b981"}
+  ]},
+  margin:{tipLabel:"杠杆周期档位",digits:0,unit:"%",signed:true,minPad:1,bands:[
+    {min:null,label:"杠杆出清 / 深度恐慌",fg:"#047857",bg:"#ecfdf5",color:"#047857"},
+    {min:-15,label:"主动 / 被动去杠杆",fg:"#4d7c0f",bg:"#f7fee7",color:"#84cc16"},
+    {min:0,label:"低速扩张 / 持平",fg:"#24537c",bg:"#eff6ff",color:"#4477a6"},
+    {min:10,label:"温和扩张 / 常态牛市",fg:"#a16207",bg:"#fefce8",color:"#eab308"},
+    {min:30,label:"加速扩张",fg:"#b45309",bg:"#fffbeb",color:"#f59e0b"},
+    {min:40,label:"极度狂热 / 杠杆过热",fg:"#b91c1c",bg:"#fef2f2",color:"#c81e1e"}
+  ]},
+  bofa:{tipLabel:"市场情绪档位",digits:1,unit:"%",minPad:0.05,bands:[
+    {min:null,label:"极度乐观 / 贪婪",fg:"#b91c1c",bg:"#fef2f2",color:"#c81e1e"},
+    {min:4,label:"中性 / 常态",fg:"#24537c",bg:"#eff6ff",color:"#4477a6"},
+    {min:5,exclusiveMin:true,label:"极度悲观 / 恐慌",fg:"#047857",bg:"#ecfdf5",color:"#10b981"}
+  ]},
+  credit:{tipLabel:"信用环境档位",digits:0,unit:" bp",bands:[
+    {min:null,label:"极度宽松 / 自满",fg:"#4d7c0f",bg:"#f7fee7",color:"#84cc16"},
+    {min:350,label:"中性 / 常态",fg:"#24537c",bg:"#eff6ff",color:"#4477a6"},
+    {min:500,label:"信用收紧 / 压力显现",fg:"#b45309",bg:"#fffbeb",color:"#f59e0b"},
+    {min:800,label:"信用冻结 / 恐慌踩踏",fg:"#b91c1c",bg:"#fef2f2",color:"#c81e1e"}
+  ]}
+};
+function ratingBand(rating,value){
+  return rating.bands.find((band,i,bands)=>{
+    const next=bands[i+1];
+    return !next||(next.exclusiveMin?value<=next.min:value<next.min);
+  });
+}
+function ratingThreshold(rating,value){
+  return (rating.signed&&value>0?"+":"")+fmt(value,rating.digits)+(rating.unit||"");
+}
+function showRating(rating,name,value,anchor,chart){
+  const {label,fg,bg}=ratingBand(rating,value);
+  const badge=document.createElement("span");
+  badge.className="buffett-badge";
+  badge.textContent=label;
+  badge.style.color=fg;
+  badge.style.background=bg;
+  anchor.after(badge);
+  const legend=document.createElement("div");
+  legend.className="rating-legend";
+  legend.setAttribute("aria-label",name+" "+rating.tipLabel+"颜色标注");
+  rating.bands.forEach((band,i,bands)=>{
+    const next=bands[i+1];
+    const start=band.min===null?"":ratingThreshold(rating,band.min);
+    const range=band.min===null?"< "+ratingThreshold(rating,next.min):next?start+"–"+ratingThreshold(rating,next.min):(band.exclusiveMin?"> ":"≥ ")+start;
+    const item=document.createElement("span"), swatch=document.createElement("i");
+    swatch.style.background=band.color;
+    item.append(swatch,range+" "+(band.legendLabel||band.label));
+    legend.append(item);
+  });
+  chart.after(legend);
+}
+function ratingPlot(rating,id,y,lo,hi,left,right,top,bottom,reference){
+  const bands=rating.bands.slice().reverse();
+  const stopPct=v=>(Math.max(0,Math.min(1,(y(v)-top)/(bottom-top)))*100).toFixed(3)+"%";
+  const stops=bands.map((band,i)=>{
+    const start=i?stopPct(bands[i-1].min):"0%";
+    const end=band.min===null?"100%":stopPct(band.min);
+    return `<stop offset="${start}" stop-color="${band.color}"/><stop offset="${end}" stop-color="${band.color}"/>`;
+  }).join("");
+  const defs=`<defs><linearGradient id="${id}" x1="0" y1="${top}" x2="0" y2="${bottom}" gradientUnits="userSpaceOnUse">${stops}</linearGradient></defs>`;
+  let thresholds="", lastLabelY=-999;
+  for(const band of bands){
+    const value=band.min;
+    if(value===null||value<lo||value>hi)continue;
+    const py=y(value), ly=Math.max(py+3,lastLabelY+11);
+    const color=band.thresholdColor||band.color, primary=value===reference;
+    lastLabelY=ly;
+    thresholds+=`<line x1="${left}" x2="${right}" y1="${py.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${color}" stroke-width="${primary?1.35:1.05}" stroke-dasharray="${primary?"4 3":"3 3"}" opacity="${primary?0.9:0.75}"/><text x="${right+4}" y="${ly.toFixed(1)}" fill="${color}" font-size="10" font-weight="${primary?600:500}">${ratingThreshold(rating,value)}</text>`;
+  }
+  return {defs,thresholds,stroke:`url(#${id})`};
 }
 function aaiiZone(spread,bull,bear){
   if(spread==null&&bull==null&&bear==null)return["—","#55677d","#f4f6f9","#176b78",-1];
@@ -358,6 +436,7 @@ const buffettTrend=fitBuffettTrend(data.buffett?.rows);
 const buffettFedMap=new Map((data.buffett_fed?.rows||[]).map(row=>[row[0],row]));
 function assessment(){
   const latest=key=>data[key]?.rows.at(-1);
+  const ccc=latest("ccc"), sloos=latest("sloos"), curve2=latest("curve2"), curve3=latest("curve3");
   const c=latest("cape"), s=latest("stockbond"), v=latest("vol"), m=latest("margin"), h=latest("credit"), cnn=latest("cnn"), buffett=latest("buffett"), buffettFed=latest("buffett_fed"), aaii=latest("aaii"), bofa=latest("bofa");
   const tail=(key,offset)=>data[key]?.rows.at(-1-offset);
   const b=latest("breadth"), b0=tail("breadth",20), m0=tail("margin",1);
@@ -386,6 +465,10 @@ function assessment(){
     ]],
     ["信用",credit+"。",[
       ["credit",h&&h[0]+"　HY OAS "+fmt(h[1],0)+" bp，近20个有效债市交易日"+change(h[2])+"。"],
+      ["ccc",ccc&&ccc[0]+"　CCC − BB 剪刀差 "+fmt(ccc[1],0)+" bp，CCC / BB "+fmt(ccc[9],2)+" 倍，"+ccc[6]+"。"],
+      ["sloos",sloos&&sloos[0]+" 发布　银行贷款标准净收紧比例，大中型企业 "+fmt(sloos[1],1)+"%，小企业 "+fmt(sloos[2],1)+"%。"],
+      ["curve2",curve2&&curve2[0]+"　前哨10Y−2Y "+fmt(curve2[1],0)+" bp，"+curve2[6]+"；20日形态："+curve2[7]+"。"],
+      ["curve3",curve3&&curve3[0]+"　主裁判10Y−3M "+fmt(curve3[1],0)+" bp，主评级："+(curve3[10]?.static||curve3[6])+"；20日形态："+curve3[7]+"。"],
     ]]
   ];
   for(const [title,judgment,evidence] of groups){
@@ -407,6 +490,7 @@ function change(value){
 }
 function display(key){
   const cape = key === "cape", snapshot = data[key];
+  const rating=chartRatings[key];
   const prices=new Map((data.sp500?.rows||[]).map(row=>[row[0],row[1]]));
   const rows=cape?snapshot.rows.map(row=>[...row.slice(0,3),prices.get(row[0])??null]):snapshot.rows;
   const card = document.getElementById(key+"-card"), panel = document.getElementById(key+"-panel");
@@ -426,6 +510,7 @@ function display(key){
   const unit = document.createElement("small");
   unit.textContent = cape ? "倍" : "bp";
   card.querySelector(".value").append(unit);
+  if(rating)showRating(rating,"HY OAS",latest[1],card.querySelector(".value"),chart);
   card.querySelector(".metric").textContent = cape ? "近 20 年历史分位　"+(latest[2]==null?"样本不足":fmt(latest[2],1)+"%") : "近 20 个交易日　"+change(latest[2]);
   panel.querySelector(".retrieved").textContent = "获取时间 "+new Date(snapshot.retrieved).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false})+"（北京时间）。";
   let months=cape?240:12, visible=[], selected=-1, drawHover;
@@ -441,7 +526,7 @@ function display(key){
     buttons.forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.months)===months)));
     panel.querySelector(".range-date").textContent=visible[0][0]+" 至 "+latest[0];
     const width=Math.max(260,Math.round(chart.clientWidth)), height=262;
-    const left=44,right=width-(cape?65:15), bottom=221;
+    const left=44,right=width-(cape?65:50), bottom=221;
     const x=i=>left+(right-left)*i/Math.max(visible.length-1,1);
     svg.setAttribute("viewBox","0 0 "+width+" "+height);
     svg.replaceChildren();
@@ -469,15 +554,24 @@ function display(key){
         const v=visible[i][col]; if(v==null){move=true;continue;}
         path+=(move?"M":"L")+x(i).toFixed(2)+" "+y(v).toFixed(2)+" ";move=false;
       }
-      element("path",{d:path,fill:"none",stroke:ink,"stroke-width":percent?1.6:2,"stroke-linejoin":"round"});
-      if(!cape){
+      let stroke=ink;
+      if(rating){
+        const plot=ratingPlot(rating,"credit-line-grad",y,lo,hi,left,right,top,base);
+        svg.insertAdjacentHTML("beforeend",plot.defs+plot.thresholds);
+        stroke=plot.stroke;
+      }
+      element("path",{d:path,fill:"none",stroke,"stroke-width":percent?1.6:2,"stroke-linejoin":"round"});
+      if(rating){
         for(const offset of [20,0]){
           const i=visible.length-1-offset;
-          if(i>=0)element("circle",{cx:x(i),cy:y(visible[i][1]),r:4,fill:offset?"white":ink,stroke:ink,"stroke-width":2});
+          if(i<0)continue;
+          const value=visible[i][1], bandColor=ratingBand(rating,value).color;
+          element("circle",{cx:x(i),cy:y(value),r:4,fill:offset?"white":bandColor,stroke:bandColor,"stroke-width":2});
         }
       }
+      return y;
     }
-    lane(1,23,bottom,cape?"CAPE（倍）":"HY OAS（bp）",color,false);
+    const primaryY=lane(1,23,bottom,cape?"CAPE（倍）":"HY OAS（bp）",color,false);
     if(cape)lane(3,23,bottom,"标普500（点）","#d75b40",false,true);
     const ticks=Math.min(width<540?3:6,visible.length);
     for(let k=0;k<ticks;k++){
@@ -485,12 +579,19 @@ function display(key){
       element("text",{x:x(i),y:bottom+22,"text-anchor":k===0?"start":k===ticks-1?"end":"middle"},visible[i][0]);
     }
     const guide=element("line",{y1:20,y2:bottom,stroke:"#718197","stroke-dasharray":"3 3",visibility:"hidden"});
+    const dot=rating?element("circle",{"data-selected":"",r:3.8,stroke:"#fff","stroke-width":1.5,visibility:"hidden"}):null;
     drawHover=i=>{
-      if(i<0){guide.setAttribute("visibility","hidden");tip.hidden=true;return;}
+      if(i<0){guide.setAttribute("visibility","hidden");dot?.setAttribute("visibility","hidden");tip.hidden=true;return;}
       selected=Math.max(0,Math.min(i,visible.length-1));
       const row=visible[selected], px=x(selected);
       guide.setAttribute("x1",px);guide.setAttribute("x2",px);guide.setAttribute("visibility","visible");
       tip.textContent=row[0]+"\n"+(cape?"CAPE　"+fmt(row[1],2)+" 倍\n标普500　"+fmt(row[3],2)+" 点\n20 年分位　"+(row[2]==null?"—":fmt(row[2],1)+"%"):"HY OAS　"+fmt(row[1],0)+" bp\n近 20 个交易日　"+change(row[2]));
+      if(rating){
+        const band=ratingBand(rating,row[1]);
+        dot.setAttribute("cx",px);dot.setAttribute("cy",primaryY(row[1]));
+        dot.setAttribute("fill",band.color);dot.setAttribute("visibility","visible");
+        tip.textContent+="\n"+rating.tipLabel+"　"+band.label;
+      }
       positionTip(chart,tip,px*chart.clientWidth/width);
     };
     chart.onpointermove=chart.onpointerdown=e=>{
@@ -542,11 +643,22 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
   }
   if(key==="margin"){
     const explanation=document.createElement("div");
-    explanation.innerHTML='<p><strong>证券保证金借款余额同比（FINRA Margin Debt YoY Growth）</strong>，衡量的是美国投资者在券商融资账户中借钱买股的总规模，相较于去年同期的增长百分比。</p><p>专业机构很少直接盯着“融资余额又创历史新高”这类新闻标题，因为随着通胀和美股总市值扩张，名义借款总额在每轮牛市里都会刷新纪录。真正包含周期信号的是<strong>同比增速（变化率）及其拐点</strong>——它本质上是市场<strong>投机杠杆与流动性脆弱度</strong>的温度计。</p><p>FINRA 保证金余额的长期年均增速大约在 <strong>11% 左右</strong>。实战中通常按以下四个阶段观察：</p>';
+    explanation.innerHTML='<p><strong>证券保证金借款余额同比（FINRA Margin Debt YoY Growth）</strong>，衡量的是美国投资者在券商融资账户中借钱买股的总规模，相较于去年同期的增长百分比。</p><p>专业机构很少直接盯着“融资余额又创历史新高”这类新闻标题，因为随着通胀和美股总市值扩张，名义借款总额在每轮牛市里都会刷新纪录。真正包含周期信号的是<strong>同比增速（变化率）及其拐点</strong>——它本质上是市场<strong>投机杠杆与流动性脆弱度</strong>的温度计。</p><p>FINRA 保证金余额的长期年均增速大约在 <strong>11% 左右</strong>。图表按以下六档展示同比增速。</p>';
     const table=document.createElement("div");
     table.className="table-wrap";table.tabIndex=0;table.setAttribute("role","region");
-    table.setAttribute("aria-label","FINRA保证金借款余额同比四阶段参考表，可横向滚动");
-    table.innerHTML='<table class="reference-table margin-ranges"><caption>融资余额同比与杠杆周期（原图摘录）</caption><thead><tr><th scope="col">同比增速区间（YoY）</th><th scope="col">杠杆与周期定性</th><th scope="col">实战含义与风险提示</th></tr></thead><tbody><tr><th scope="row">高于 +40% 至 +50%</th><td>极度狂热 / 杠杆过热</td><td><strong>牛市后期预警。</strong>历史上突破 +50% 仅在 1999–2000 年、2007 年、2021 年和 2026 年出现过。这代表资金在加速借钱追高，虽然不会立刻引发崩盘，但已为后续回调埋下大量“易燃物”。</td></tr><tr><th scope="row">+10% 至 +30%</th><td>温和扩张 / 常态牛市</td><td>投资者信心回升，融资规模随股价上涨自然扩大，通常属于相对健康的风险偏好释放期。</td></tr><tr><th scope="row">从高位急跌并跌破 0%</th><td>主动 / 被动去杠杆</td><td><strong>最危险的杀跌窗口。</strong>当增速由正转负，说明新增杠杆资金枯竭，一旦股市下跌触发追加保证金（Margin Call），极易演变为“下跌 → 强平 → 进一步下跌”的踩踏循环。</td></tr><tr><th scope="row">低于 −15% 至 −20%</th><td>杠杆出清 / 深度恐慌</td><td><strong>左侧筑底区。</strong>说明投机筹码已大幅洗出，市场被迫抛售的压力接近尾声，往往对应熊市中后期或重要底部附近。</td></tr></tbody></table>';
+    table.setAttribute("aria-label","FINRA保证金借款余额同比杠杆周期参考表，可横向滚动");
+    table.innerHTML=`<table class="reference-table margin-ranges">
+      <caption>融资余额同比与杠杆周期</caption>
+      <thead><tr><th scope="col">同比增速区间（YoY）</th><th scope="col">杠杆与周期定性</th><th scope="col">实战含义与风险提示</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">+40% 及以上</th><td>极度狂热 / 杠杆过热</td><td><strong>牛市后期预警。</strong>历史上突破 +50% 仅在 1999–2000 年、2007 年、2021 年和 2026 年出现过。这代表资金在加速借钱追高，虽然不会立刻引发崩盘，但已为后续回调埋下大量“易燃物”。</td></tr>
+        <tr><th scope="row">+30% 至低于 +40%</th><td>加速扩张</td><td>借款余额同比增速高于温和扩张区间。</td></tr>
+        <tr><th scope="row">+10% 至低于 +30%</th><td>温和扩张 / 常态牛市</td><td>投资者信心回升，融资规模随股价上涨自然扩大，通常属于相对健康的风险偏好释放期。</td></tr>
+        <tr><th scope="row">0% 至低于 +10%</th><td>低速扩张 / 持平</td><td>借款余额与上年同期基本持平或小幅增长。</td></tr>
+        <tr><th scope="row">−15% 至低于 0%</th><td>主动 / 被动去杠杆</td><td><strong>最危险的杀跌窗口。</strong>当增速由正转负，说明新增杠杆资金枯竭，一旦股市下跌触发追加保证金（Margin Call），极易演变为“下跌 → 强平 → 进一步下跌”的踩踏循环。</td></tr>
+        <tr><th scope="row">低于 −15%</th><td>杠杆出清 / 深度恐慌</td><td><strong>左侧筑底区。</strong>说明投机筹码已大幅洗出，市场被迫抛售的压力接近尾声，往往对应熊市中后期或重要底部附近。</td></tr>
+      </tbody>
+    </table>`;
     explanation.append(table);
     card.querySelector(".read").append(explanation);
   }
@@ -595,6 +707,7 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
   if(snapshot.retrieved)cite.append(" 获取时间 "+new Date(snapshot.retrieved).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+"（北京时间）。");
   const chart=card.querySelector(".chart"), svg=chart.querySelector("svg"), tip=chart.querySelector(".tip"), ranges=card.querySelector(".ranges");
   const tipName={stockbond:"标普500 ERP",buffett:"巴菲特指标",vol:"VIX / VIX3M",breadth:"RSP / SPY",margin:"融资余额同比",bofa:"FMS 现金比例",aaii:"AAII 多空差"}[key];
+  const rating=chartRatings[key];
   let years=valuation?20:3, buffettMode="trend", buffettBadge=null, buffettLegend=null, buffettModeButtons=null;
   const buffettFedRows=key==="buffett"?(data.buffett_fed?.rows||[]):[], buffettFedLatest=buffettFedRows.at(-1);
   const buffettClassicMap=key==="buffett"?new Map(rows.map(r=>[r[0],r[1]])):null;
@@ -631,20 +744,7 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
     buffettLegend=modeBar.querySelector(".buffett-legend");
     buffettModeButtons=modeBar.querySelectorAll("[data-mode]");
   }
-  if(key==="vol"&&latest){
-    const [vLabel,vFg,vBg]=volZone(latest[1]);
-    const volBadge=document.createElement("span");
-    volBadge.className="buffett-badge";
-    volBadge.textContent=vLabel;
-    volBadge.style.color=vFg;
-    volBadge.style.background=vBg;
-    card.querySelector(".card-head strong").after(volBadge);
-    const volLegend=document.createElement("div");
-    volLegend.className="vol-legend-bands";
-    volLegend.setAttribute("aria-label","VIX / VIX3M 五档颜色标注");
-    volLegend.innerHTML='<span><i style="background:#10b981"></i>&lt; 0.85 深度升水（陡峭）</span><span><i style="background:#84cc16"></i>0.85–0.95 正常升水</span><span><i style="background:#eab308"></i>0.95–1.00 升水收窄（警戒）</span><span><i style="background:#f97316"></i>1.00–1.15 显著倒挂 (贴水)</span><span><i style="background:#c81e1e"></i>&gt; 1.15 深度倒挂</span>';
-    chart.after(volLegend);
-  }
+  if(rating&&latest)showRating(rating,tipName,latest[1],card.querySelector(".card-head strong"),chart);
   if(key==="aaii"){
     years=1;
     if(latest){
@@ -723,9 +823,9 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
       }
     }
     const rawLo=Math.min(...values),rawHi=Math.max(...values);
-    const volPad=key==="vol"?Math.max((rawHi-rawLo)*0.06,0.02):0;
-    const lo=rawLo-volPad,hi=rawHi+volPad;
-    const width=Math.max(260,Math.round(chart.clientWidth)),left=52,right=width-((key==="buffett"||key==="vol")?50:15),top=23,bottom=201;
+    const pad=rating?Math.max((rawHi-rawLo)*0.06,rating.minPad):0;
+    const lo=rawLo-pad,hi=rawHi+pad;
+    const width=Math.max(260,Math.round(chart.clientWidth)),left=52,right=width-((key==="buffett"||rating)?50:15),top=23,bottom=201;
     svg.setAttribute("viewBox","0 0 "+width+" 232");
     const byTime=["bofa","stockbond","buffett"].includes(key);
     const xMs=ms=>left+(right-left)*(ms-firstTime)/Math.max(1,lastTime-firstTime);
@@ -770,28 +870,8 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
       const py140=y(140);
       buffettOverlay=(cmpPath?'<path d="'+cmpPath+'" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="4 3"/>':'')+'<line x1="'+left+'" x2="'+right+'" y1="'+py140+'" y2="'+py140+'" stroke="#c84b31" stroke-width="1.3" stroke-dasharray="4 3"/><text x="'+(right+4)+'" y="'+(py140+3)+'" fill="#c84b31" font-size="10">140%</text>';
     }
-    let volDefs="",volOverlay="";
-    if(key==="vol"){
-      const stopPct=v=>(Math.max(0,Math.min(1,(y(v)-top)/(bottom-top)))*100).toFixed(3)+"%";
-      const p115=stopPct(1.15),p100=stopPct(1.00),p095=stopPct(0.95),p085=stopPct(0.85);
-      volDefs='<defs><linearGradient id="vol-line-grad" x1="0" y1="'+top+'" x2="0" y2="'+bottom+'" gradientUnits="userSpaceOnUse">'
-        +'<stop offset="0%" stop-color="#c81e1e"/><stop offset="'+p115+'" stop-color="#c81e1e"/>'
-        +'<stop offset="'+p115+'" stop-color="#f97316"/><stop offset="'+p100+'" stop-color="#f97316"/>'
-        +'<stop offset="'+p100+'" stop-color="#eab308"/><stop offset="'+p095+'" stop-color="#eab308"/>'
-        +'<stop offset="'+p095+'" stop-color="#84cc16"/><stop offset="'+p085+'" stop-color="#84cc16"/>'
-        +'<stop offset="'+p085+'" stop-color="#10b981"/><stop offset="100%" stop-color="#10b981"/>'
-        +'</linearGradient></defs>';
-      let lastLabelY=-999;
-      for(const [lv,color,label,lw] of [[1.15,"#c81e1e","1.15",1.1],[1.00,"#f97316","1.00",1.35],[0.95,"#ca8a04","0.95",1.05],[0.85,"#10b981","0.85",1.05]]){
-        if(lv>=lo&&lv<=hi){
-          const py=y(lv);
-          const ly=Math.max(py+3,lastLabelY+11);
-          lastLabelY=ly;
-          volOverlay+='<line x1="'+left+'" x2="'+right+'" y1="'+py.toFixed(2)+'" y2="'+py.toFixed(2)+'" stroke="'+color+'" stroke-width="'+lw+'" stroke-dasharray="'+(lv===1.00?"4 3":"3 3")+'" opacity="'+(lv===1.00?"0.9":"0.75")+'"/><text x="'+(right+4)+'" y="'+ly.toFixed(1)+'" fill="'+color+'" font-size="10" font-weight="'+(lv===1.00?"600":"500")+'">'+label+'</text>';
-        }
-      }
-    }
-    const ref=key!=="vol"&&reference!==null&&reference>=lo&&reference<=hi?'<line x1="'+left+'" x2="'+right+'" y1="'+y(reference)+'" y2="'+y(reference)+'" stroke="#8395a5" stroke-dasharray="3 3"/>':"";
+    const plot=rating?ratingPlot(rating,key+"-line-grad",y,lo,hi,left,right,top,bottom,reference):null;
+    const ref=!rating&&reference!==null&&reference>=lo&&reference<=hi?'<line x1="'+left+'" x2="'+right+'" y1="'+y(reference)+'" y2="'+y(reference)+'" stroke="#8395a5" stroke-dasharray="3 3"/>':"";
     let axes="";
     for(let k=0;k<=4;k++){
       const value=lo+(hi-lo)*k/4,py=y(value);
@@ -802,11 +882,11 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
       const i=Math.round((shown.length-1)*k/Math.max(1,ticks-1));
       axes+='<text x="'+x(i)+'" y="224" text-anchor="'+(k===0?"start":k===ticks-1?"end":"middle")+'">'+shown[i][0]+'</text>';
     }
-    const dots=key==="bofa"?shown.map((r,i)=>'<circle cx="'+x(i)+'" cy="'+y(r[1])+'" r="2.5" fill="#176b78"/>').join(""):"";
-    const mainStroke=key==="vol"?"url(#vol-line-grad)":(isBuffettFed?"#7c3aed":"#176b78");
-    const mainWidth=key==="vol"?"2.2":"2";
-    const dotInitFill=key==="vol"?"#10b981":mainStroke;
-    svg.innerHTML=volDefs+'<g fill="#637789">'+axes+'</g>'+buffettOverlay+volOverlay+ref+'<path d="'+line+'" fill="none" stroke="'+mainStroke+'" stroke-width="'+mainWidth+'" stroke-linejoin="round" stroke-linecap="round"/>'+estimate+(average?'<path d="'+average+'" fill="none" stroke="#4477a6" stroke-width="1.6"/>':'')+dots+'<line data-guide y1="'+top+'" y2="'+bottom+'" stroke="#718197" stroke-dasharray="3 3" visibility="hidden"/><circle data-selected r="'+(key==="vol"?"3.8":"3")+'" fill="'+dotInitFill+'"'+(key==="vol"?' stroke="#fff" stroke-width="1.5"':'')+' visibility="hidden"/>';
+    const dots=key==="bofa"?shown.map((r,i)=>'<circle cx="'+x(i)+'" cy="'+y(r[1])+'" r="2.5" fill="'+ratingBand(rating,r[1]).color+'"/>').join(""):"";
+    const mainStroke=plot?.stroke||(isBuffettFed?"#7c3aed":"#176b78");
+    const mainWidth=rating?"2.2":"2";
+    const dotInitFill=rating?ratingBand(rating,activeLatest[1]).color:mainStroke;
+    svg.innerHTML=(plot?.defs||"")+'<g fill="#637789">'+axes+'</g>'+buffettOverlay+(plot?.thresholds||"")+ref+'<path d="'+line+'" fill="none" stroke="'+mainStroke+'" stroke-width="'+mainWidth+'" stroke-linejoin="round" stroke-linecap="round"/>'+estimate+(average?'<path d="'+average+'" fill="none" stroke="#4477a6" stroke-width="1.6"/>':'')+dots+'<line data-guide y1="'+top+'" y2="'+bottom+'" stroke="#718197" stroke-dasharray="3 3" visibility="hidden"/><circle data-selected r="'+(rating?"3.8":"3")+'" fill="'+dotInitFill+'"'+(rating?' stroke="#fff" stroke-width="1.5"':'')+' visibility="hidden"/>';
     let idx=-1;
     function hideTip(){
       tip.hidden=true;
@@ -816,8 +896,9 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
     function pick(i){
       idx=Math.max(0,Math.min(shown.length-1,i));
       const row=shown[idx], dot=svg.querySelector("circle[data-selected]"), crosshair=svg.querySelector("[data-guide]");
+      const band=rating?ratingBand(rating,row[1]):null;
       dot.setAttribute("cx",x(idx));dot.setAttribute("cy",y(row[1]));
-      if(key==="vol")dot.setAttribute("fill",volZone(row[1])[3]);
+      if(band)dot.setAttribute("fill",band.color);
       dot.setAttribute("visibility","visible");
       crosshair.setAttribute("x1",x(idx));crosshair.setAttribute("x2",x(idx));crosshair.setAttribute("visibility","visible");
       if(key==="buffett"){
@@ -841,7 +922,7 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
         tip.textContent=txt;
       }else{
         tip.textContent=row[0]+"\n"+tipName+"　"+fmt(row[1],digits)+(unit?" "+unit:"");
-        if(key==="vol")tip.textContent+="\n区间状态　"+volZone(row[1])[0];
+        if(band)tip.textContent+="\n"+rating.tipLabel+"　"+band.label;
         if(key==="stockbond"&&row[5]==="estimate")tip.textContent+="（估算）\n盈利月份　"+row[4]+"\n标普500收盘　"+fmt(row[6],2)+" 点\n盈利收益率　"+fmt(row[2],2)+"%\n十年美债　"+fmt(row[3],2)+"%";
         if(key==="aaii")tip.textContent+="\n看多　"+fmt(row[2],1)+"%\n中性　"+fmt(row[3],1)+"%\n看空　"+fmt(row[4],1)+"%\n四周均值　"+fmt(row[5],2)+" 个百分点\n情绪状态　"+aaiiZone(row[1],row[2],row[4])[0];
         if(key==="bofa"&&row[3])tip.textContent+="\n转述发表于　"+row[3];
@@ -867,4 +948,4 @@ for(const [key,title,unit,digits,reference,guide,source,url] of signals){
     if(card.clientWidth!==renderedWidth){renderedWidth=card.clientWidth;drawSignal();}
   }).observe(card);
 }
-</script></main></body></html>
+</script><script><!-- CREDIT_MACRO_SCRIPT --></script></main></body></html>

@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import requests
 from market_investor_surveys import fetch_aaii, fetch_bofa
+from market_credit_macro import fetch_ccc, fetch_curve, fetch_sloos
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -320,6 +321,10 @@ def build(directory):
         feeds = {
             "cape": lambda: cape_history(sheet.result(), current_month),
             "credit": fetch_credit,
+            "ccc": lambda: fetch_ccc(fred_series),
+            "sloos": lambda: fetch_sloos(fred_series, directory, atomic_text),
+            "curve2": lambda: fetch_curve(fred_series, "DGS2"),
+            "curve3": lambda: fetch_curve(fred_series, "DGS3MO"),
             "stockbond": lambda: stock_bond_history(sheet.result(), current_month, prices.result(), fetch_treasury_daily()),
             "buffett": fetch_buffett,
             "vol": fetch_volatility,
@@ -331,7 +336,8 @@ def build(directory):
             "bofa": lambda: fetch_bofa(directory),
         }
         # 口径变化单独缓存，失败时也不把旧季度值误标为日频市场口径。
-        cache_names = {"stockbond": "stockbond_daily_v2", "buffett": "buffett_daily_v2"}
+        cache_names = {"stockbond": "stockbond_daily_v2", "buffett": "buffett_daily_v2", "ccc": "ccc_tiering_v2",
+                       "curve2": "curve2_manual_v3", "curve3": "curve3_manual_v3"}
         tasks = {name: pool.submit(refresh_source, directory / f"us_{cache_names.get(name, name)}_cache.json", fetch)
                  for name, fetch in feeds.items()}
         sources = {name: task.result() for name, task in tasks.items()}
@@ -339,8 +345,11 @@ def build(directory):
             directory / "us_buffett_fed_cache.json",
             lambda: buffett_fed_history(sources["buffett"]["rows"], gdp_task.result(), walcl_task.result()),
         )
+    from market_yield_curve import build_curve_rules
+    sources["curve_rules"] = build_curve_rules(sources)
     template = (ROOT / "templates" / "market_us_valuation_credit.html").read_text(encoding="utf-8")
-    content = template.replace("<!-- INDICATOR_DATA -->", json.dumps(sources, allow_nan=False, separators=(",", ":")))
+    content = template.replace("<!-- INDICATOR_DATA -->", json.dumps(sources, allow_nan=False, ensure_ascii=False, separators=(",", ":")))
+    content = content.replace("<!-- CREDIT_MACRO_SCRIPT -->", (ROOT / "assets" / "credit-macro.js").read_text(encoding="utf-8"))
     atomic_text(directory / "market_us_valuation_credit.html", content)
     for name, source in sources.items():
         print(name, source["status"], source["rows"][-1:] or "unavailable")
