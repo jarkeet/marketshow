@@ -28,7 +28,7 @@ SEC_ARCHIVES_BASE = "https://www.sec.gov/Archives/edgar/data"
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 SEC_CACHE_PATH = DATA_DIR / "market_sec_financials_cache.json"
 SEC_CIK_CACHE_PATH = DATA_DIR / "market_sec_cik_cache.json"
-SEC_SCHEMA_VERSION = 2
+SEC_SCHEMA_VERSION = 3
 
 US_SEG_ALIAS: tuple[tuple[str, str], ...] = (
     (r"^compute\s*&\s*networking$", "计算与网络 (Compute & Networking)"),
@@ -43,6 +43,11 @@ US_SEG_ALIAS: tuple[tuple[str, str], ...] = (
     (r"^ipad$", "iPad"),
     (r"^wearables,\s*home\s+and\s+accessories$", "可穿戴/家居与配件"),
     (r"^services$", "服务业务 (Services)"),
+    (r"^reserve\s+income$", "储备利息收入 (Reserve Income)"),
+    (r"^subscription\s+and\s+services?$", "订阅与服务 (Subscription & Services)"),
+    (r"^transaction\s+revenues?$", "交易收入 (Transaction Revenue)"),
+    (r"^other\s+revenues?$", "其他收入 (Other Revenue)"),
+    (r"^other$", "其他收入 (Other)"),
     (r"^united\s+states$", "美国 (United States)"),
     (r"^china$", "中国 (China)"),
     (r"^greater\s+china$", "大中华区 (Greater China)"),
@@ -126,22 +131,59 @@ def _parse_sec_r_table(raw_html: str, *, allow_annual: bool = False) -> tuple[bo
     if q_cols == 0:
         return False, {}
 
-    # 逐行解析 Member 分组及其 Revenue / Gross Profit
+    # 逐行解析顶层营收项及 Member 分组及其 Revenue / Gross Profit
     totals: dict[str, float] = {}
-    members: dict[str, dict[str, dict[str, float]]] = {}  # date -> {member_name -> {rev, gp}}
+    top_items: dict[str, dict[str, float]] = {}  # date -> {raw_lbl -> rev_float}
+    members: dict[str, dict[str, dict[str, Any]]] = {}  # date -> {member_name -> {rev, gp, line_lbl}}
     cur_member: str | None = None
+
+    abstract_hdr_re = re.compile(
+        r"^(?:Disaggregation\s+of\s+(?:Net\s+Sales|Revenues?)(?:\s+and\s+[\w\s]+)?|"
+        r"Revenue\s+and\s+reserve\s+income|Segment\s+Information|Revenues?:?|Net\s+sales:?)$",
+        re.I,
+    )
+    total_rev_re = re.compile(
+        r"^(?:Total\s+(?:revenues?(?:\s+and\s+reserve\s+income)?|net\s+sales)(?:\s+from\s+continuing\s+operations)?|"
+        r"Revenues?|Net\s+sales)$",
+        re.I,
+    )
+    member_rev_re = re.compile(
+        r"^(?:Total\s+)?(?:Revenues?|Net\s+sales|Other\s+revenues?|Reserve\s+income|"
+        r"Subscription(?:\s+and\s+services?)?\s+revenues?|Transaction\s+revenues?|"
+        r"Service\s+revenues?|Product\s+revenues?)$",
+        re.I,
+    )
+    top_item_include_re = re.compile(
+        r"(?:revenue|reserve\s+income|interest\s+income|net\s+sales|subscription|transaction|service|product|fee)",
+        re.I,
+    )
+    top_item_exclude_re = re.compile(
+        r"(?:^total\b|gross\s+profit|cost\b|expense|operating\s+income|net\s+income|before\s+income\s+tax|"
+        r"income\s+tax|margin|deferred|contract|receivable|depreciation|amortization|loss|gain)",
+        re.I,
+    )
+
     for cells in rows_cells[2:]:
         lbl = cells[0].strip()
         if not lbl or "[Line Items]" in lbl or "[Abstract]" in lbl:
             continue
-        # 收集本行右侧数字
+        # 收集本行右侧数字（保留全精度，避免千美元级小额分部在汇总前提前截断）
         nums: list[float | None] = []
         for c in cells[1 : 1 + q_cols]:
             ns = _extract_row_numbers(c)
-            nums.append(round(ns[0] / div, 2) if ns else None)
+            if not ns:
+                m_single = re.fullmatch(r"[\$\s]*(\(?\d\)?)", c.strip())
+                if m_single:
+                    tok = m_single.group(1)
+                    v_s = float(tok.strip("()"))
+                    ns = [-v_s if tok.startswith("(") else v_s]
+            nums.append((ns[0] / div) if ns else None)
 
         has_num = any(v is not None for v in nums)
         if not has_num:
+            # 跳过纯分组小标题（如 "Disaggregation of Revenue"），避免覆盖上一行的 Member 名称
+            if abstract_hdr_re.match(lbl):
+                continue
             # Member 分组标题行
             if re.match(r"^(?:Operating\s+Segments|All\s+Other\s+Segments|Corporate|Eliminations?|Total\b)", lbl, re.I):
                 cur_member = None
@@ -149,41 +191,94 @@ def _parse_sec_r_table(raw_html: str, *, allow_annual: bool = False) -> tuple[bo
                 cur_member = lbl
             continue
 
-        is_rev = bool(re.match(r"^(?:Total\s+)?(?:Revenues?|Net\s+sales)$", lbl, re.I))
+        is_total_rev = bool(total_rev_re.match(lbl))
         is_gp = bool(re.match(r"^Gross\s+profit$", lbl, re.I))
-        if not is_rev and not is_gp:
+        is_member_rev = bool(member_rev_re.match(lbl))
+
+        if cur_member is None:
+            if is_total_rev:
+                for ci in range(q_cols):
+                    val = nums[ci]
+                    if val is not None and val > 0 and col_dates[ci] not in totals:
+                        totals[col_dates[ci]] = val
+            elif not is_gp and top_item_include_re.search(lbl) and not top_item_exclude_re.search(lbl):
+                for ci in range(q_cols):
+                    val = nums[ci]
+                    if val is not None and val > 0:
+                        top_items.setdefault(col_dates[ci], {}).setdefault(lbl, val)
             continue
+
+        if not is_member_rev and not is_gp:
+            # 若该行名正好等于顶层某收入科目（混合拆解表），也允许纳入成员收入
+            if not any(lbl in top_items.get(col_dates[ci], {}) for ci in range(q_cols)):
+                continue
 
         for ci in range(q_cols):
             dt = col_dates[ci]
             val = nums[ci]
             if val is None or val <= 0:
                 continue
-            if cur_member is None:
-                if is_rev and dt not in totals:
-                    totals[dt] = val
-            else:
-                m_name = _norm_us_seg_name(cur_member)
-                rec = members.setdefault(dt, {}).setdefault(m_name, {})
-                if is_rev and "rev" not in rec:
-                    rec["rev"] = val
-                elif is_gp and "gp" not in rec:
+            m_name = _norm_us_seg_name(cur_member)
+            rec = members.setdefault(dt, {}).setdefault(m_name, {})
+            if is_gp:
+                if "gp" not in rec:
                     rec["gp"] = val
+            elif "rev" not in rec:
+                rec["rev"] = val
+                rec["line_lbl"] = lbl
 
     out_by_date: dict[str, list[dict[str, Any]]] = {}
     geo_hits = 0
     total_members = 0
     geo_kw = re.compile(r"United States|China|Americas|Europe|Japan|Asia|International|美国|中国|大中华|美洲|欧洲|日本|亚太|海外", re.I)
-    for dt, mmap in members.items():
-        if len(mmap) < 2:
+
+    all_dates = sorted(set(members.keys()) | set(top_items.keys()))
+    for dt in all_dates:
+        mmap = members.get(dt) or {}
+        tmap = top_items.get(dt) or {}
+        tot = totals.get(dt)
+
+        # 合并策略：
+        # 1) 标准分部表（成员收入之和直接匹配总营收）-> 直接使用成员；
+        # 2) 混合分部表（如 CRCL：顶层有 Reserve income + Other revenue，成员进一步拆解 Other revenue）
+        #    -> 将被成员拆解的顶层科目替换为细项成员，保留其余顶层收入科目；
+        # 3) 扁平分部表（无成员行，仅顶层多条收入科目相加等于总营收）-> 直接使用顶层科目。
+        member_sum = sum(float(r.get("rev", 0.0)) for r in mmap.values())
+        top_sum = sum(float(v) for v in tmap.values())
+        final_rows: dict[str, dict[str, Any]] = {}
+
+        if mmap and tot and (0.75 * tot <= member_sum <= 1.25 * tot):
+            final_rows = {nm: dict(r) for nm, r in mmap.items() if r.get("rev") is not None and r["rev"] > 0}
+        elif tmap and (not tot or 0.85 * tot <= top_sum <= 1.15 * tot):
+            # 检查哪些顶层科目被 members 按同名 line_lbl 进一步拆解
+            members_by_lbl: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+            for nm, r in mmap.items():
+                ll = str(r.get("line_lbl") or "")
+                if ll and r.get("rev") is not None and r["rev"] > 0:
+                    members_by_lbl.setdefault(ll, []).append((nm, r))
+            for top_lbl, top_val in tmap.items():
+                sub_mems = members_by_lbl.get(top_lbl) or []
+                sub_sum = sum(float(r["rev"]) for _, r in sub_mems)
+                usable_subs = [(nm, r) for nm, r in sub_mems if float(r["rev"]) >= 0.005]
+                if len(sub_mems) >= 2 and usable_subs and (0.85 * top_val <= sub_sum <= 1.15 * top_val):
+                    for nm, r in usable_subs:
+                        final_rows[nm] = {"rev": float(r["rev"]), "gp": r.get("gp")}
+                elif top_val >= 0.005:
+                    final_rows[_norm_us_seg_name(top_lbl)] = {"rev": float(top_val), "gp": None}
+            if not tot:
+                tot = top_sum
+        elif len(mmap) >= 2:
+            final_rows = {nm: dict(r) for nm, r in mmap.items() if r.get("rev") is not None and r["rev"] > 0}
+
+        if len(final_rows) < 2:
             continue
-        tot = totals.get(dt) or sum(r.get("rev", 0.0) for r in mmap.values())
+        tot = tot or sum(float(r.get("rev", 0.0)) for r in final_rows.values())
         if not tot or tot <= 0:
             continue
         items_list: list[dict[str, Any]] = []
-        for nm, r in mmap.items():
-            rv = r.get("rev")
-            if rv is None or rv <= 0:
+        for nm, r in final_rows.items():
+            rv = float(r.get("rev") or 0.0)
+            if rv < 0.005:
                 continue
             total_members += 1
             if geo_kw.search(nm):
@@ -210,15 +305,25 @@ _LAST_SEC_TS = 0.0
 
 
 def _sec_get(url: str, timeout: int = 20) -> requests.Response:
-    """遵守 SEC EDGAR 10 req/s 限速规则的统一请求出口。"""
+    """遵守 SEC EDGAR 10 req/s 限速规则的统一请求出口（内置瞬时 SSL/网络重试）。"""
     global _LAST_SEC_TS
-    gap = time.time() - _LAST_SEC_TS
-    if gap < 0.13:
-        time.sleep(0.13 - gap)
-    resp = requests.get(url, headers=SEC_HEADERS, timeout=timeout)
-    _LAST_SEC_TS = time.time()
-    resp.raise_for_status()
-    return resp
+    last_err: Exception | None = None
+    for attempt in range(3):
+        gap = time.time() - _LAST_SEC_TS
+        if gap < 0.13:
+            time.sleep(0.13 - gap)
+        try:
+            resp = requests.get(url, headers=SEC_HEADERS, timeout=timeout)
+            _LAST_SEC_TS = time.time()
+            resp.raise_for_status()
+            return resp
+        except Exception as err:
+            _LAST_SEC_TS = time.time()
+            last_err = err
+            if attempt < 2:
+                time.sleep(0.6 * (attempt + 1))
+    assert last_err is not None
+    raise last_err
 
 
 def _load_json(path: Path) -> dict[str, Any]:
