@@ -192,6 +192,7 @@ if ($LASTEXITCODE -ne 0) {
 $optionalModules = @(
     @{ Name = "恐惧贪婪指数"; Script = $fearGreedScript },
     @{ Name = "美股估值与信用"; Script = (Join-Path $srcDir "market_us_valuation_credit.py") },
+    @{ Name = "估值穿透（日频利率）"; Script = (Join-Path $srcDir "market_value_research.py") },
     @{ Name = "中国巴菲特指数"; Script = $buffettScript },
     @{ Name = "沪深300/中证500股债利差"; Script = $equityBondScript },
     @{ Name = "M1/M2货币供应与剪刀差"; Script = $m1m2Script }

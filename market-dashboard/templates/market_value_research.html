@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>估值穿透 · MarketShow</title>
+  <link rel="stylesheet" href="/assets/market-site.css">
+  <link rel="stylesheet" href="/assets/value-research.css">
+  <script defer src="/assets/value-research.js"></script>
+</head>
+<body>
+<!-- SITE_NAVIGATION -->
+<main class="research">
+  <header class="research-header">
+    <div>
+      <h1>估值穿透</h1>
+      <p>从每股价值追溯到财报、信用传导与利率假设。</p>
+    </div>
+    <button id="refresh" type="button" class="secondary">刷新日频利率</button>
+  </header>
+  <p id="data-status" class="status" role="status"></p>
+  <p id="load-error" class="status error" role="alert" hidden></p>
+  <div id="workspace" hidden>
+    <div id="companies" class="company-grid" aria-label="估值公司"></div>
+    <nav class="section-links" aria-label="研究模块">
+      <a href="#valuation">每股价值</a><a href="#filings">财报依据</a><a href="#reverse">反向估值</a><a href="#credit">中国信用传导</a><a href="#rates">国债与折现率</a>
+    </nav>
+
+    <section id="valuation" class="panel" aria-labelledby="valuation-title">
+      <div class="section-heading"><div><h2 id="valuation-title">每股价值</h2><p id="company-thesis"></p></div><a id="financial-link">打开财报跟踪 ↗</a></div>
+      <div id="headline" class="headline" aria-live="polite"></div>
+      <div class="valuation-grid">
+        <div>
+          <h3>每股变化明细</h3>
+          <div id="changes" class="changes"></div>
+          <div id="presets" class="preset-list" aria-label="估值情景"></div>
+          <details id="previous-valuations" hidden><summary>与原模型三档估值对照</summary><div id="previous-values" class="table-wrap" tabindex="0" aria-label="新旧模型估值对照"></div></details>
+          <p id="comparison-meta" class="muted"></p>
+          <div class="evidence-links"><a href="#filings">追溯财报</a><a href="#credit">追溯信用情景</a><a href="#rates">追溯利率</a></div>
+        </div>
+        <form id="scenario">
+          <h3>修改情景</h3>
+          <p id="input-basis" class="muted"></p>
+          <div id="operating-inputs" class="field-grid"></div>
+          <p id="working-capital-note" class="muted" hidden></p>
+          <fieldset id="terminal-controls" hidden>
+            <legend>终值假设</legend>
+            <div id="terminal-inputs" class="field-grid"></div>
+            <p id="terminal-basis" class="muted">永续增长率按现金流币种的长期名义增长设定，须低于 WACC。新增资本回报率衡量稳定期每单位新增经营资本能带来的税后经营利润。<a href="https://pages.stern.nyu.edu/adamodar/New_Home_Page/littlebook/terminalvalue.htm" target="_blank" rel="noreferrer">终值设定方法 ↗</a></p>
+          </fieldset>
+          <fieldset id="asset-fx-controls" hidden>
+            <legend>投资折价与汇率</legend>
+            <div id="asset-fx-inputs" class="field-grid"></div>
+          </fieldset>
+          <fieldset id="inventory-controls" hidden>
+            <legend>库存压力测试</legend>
+            <label class="stress-toggle"><input type="checkbox" id="inventory-enabled">首年额外发生存货占用</label>
+            <div id="inventory-amount"></div>
+            <p id="inventory-source" class="muted"></p>
+          </fieldset>
+          <label class="control" for="rate-date">基准国债报价日<select id="rate-date"></select></label>
+          <div class="quick-actions" aria-label="利率情景">
+            <button type="button" class="secondary" data-shock="50">+50 bp</button>
+            <button type="button" class="secondary" data-shock="100">+100 bp</button>
+            <button type="button" id="observed" class="secondary">套用最近 20 日利率变动</button>
+          </div>
+          <details><summary id="advanced-label">终值与资本成本参数</summary><div id="advanced-inputs" class="field-grid"></div></details>
+          <div class="actions"><button type="submit" id="calculate">重算每股价值</button><button type="button" id="reset" class="secondary">恢复基准</button></div>
+          <p id="calc-status" class="status" role="status" hidden></p>
+        </form>
+      </div>
+    </section>
+
+    <section id="filings" class="panel" aria-labelledby="filings-title">
+      <div class="section-heading"><div><h2 id="filings-title">财报依据与计算明细</h2><p id="filing-period"></p></div><div class="evidence-links"><a id="original-filing" target="_blank" rel="noreferrer">原始财报 ↗</a><a id="annual-filing" target="_blank" rel="noreferrer" hidden>年报 ↗</a></div></div>
+      <p id="operating-rationale" class="muted"></p>
+      <details id="dcf-method">
+        <summary>DCF 算法、参数取值及国际准则</summary>
+        <ol>
+          <li>以基期营收和营业利润为起点，按五年复合增速预测收入，逐年把利润率和资本开支率线性过渡到第五年目标。</li>
+          <li>企业自由现金流＝营业利润 ×（1 − 经营税率）＋折旧摊销 − 资本开支 − 营运资本增加额。有额外库存压力时仅扣首年。</li>
+          <li>人民币名义税后现金流用同币种 WACC 折现。第六年税后经营利润＝第五年税后经营利润 ×（1 ＋ 永续增长率）。第六年净再投资＝第六年税后经营利润 × 永续增长率 ÷ 新增资本回报率。</li>
+          <li>第六年企业自由现金流除以（WACC − 永续增长率），得到第 5 年末的后续经营价值（终值），涵盖第 6 年起的经营现金流。再将它与前五年各年的现金流分别折现到估值日。</li>
+          <li>企业价值加可分配现金及折价后非经营投资，减有息债务和少数股东等权益，再按稀释股数、汇率和 ADS 比例换算。</li>
+        </ol>
+        <p class="muted">IVS 103 A20 要求现金流、终值与折现率口径一致。行业经营参数按可比业务和历史数据校验，表内区间是各公司历史或情景参考。输入框的技术校验范围用于表单检验。</p>
+        <div id="dcf-parameter-guide" class="table-wrap" tabindex="0" aria-label="参数取值规则及参考区间"></div>
+        <p class="evidence-links"><a href="https://www.ivsc.org/wp-content/uploads/2024/01/IVS-effective-31-January-2025.pdf#page=42" target="_blank" rel="noreferrer">IVS 103 A20 ↗</a><a href="https://www.ifrs.org/issued-standards/list-of-standards/ias-7-statement-of-cash-flows.html/" target="_blank" rel="noreferrer">IAS 7 现金流量表 ↗</a><a href="https://pages.stern.nyu.edu/adamodar/New_Home_Page/datacurrent.html" target="_blank" rel="noreferrer">NYU Stern 行业参数数据 ↗</a></p>
+      </details>
+      <details id="filing-calibration" hidden><summary>三年原始财报与默认值推导</summary><div id="calibration-data" class="table-wrap" tabindex="0" aria-label="三年参数校准数据"></div></details>
+      <details id="changed-assumptions"><summary>本次修改了哪些模型假设</summary><div id="assumption-changes" class="table-wrap" tabindex="0" aria-label="模型假设对照表"></div></details>
+      <div id="bridge"></div>
+      <details id="investment-bridge" hidden><summary>投资资产折价明细</summary><div id="investment-breakdown" class="table-wrap" tabindex="0" aria-label="投资资产折价表"></div></details>
+      <details id="fx-bridge" hidden><summary>每股与汇率换算</summary><div id="fx-breakdown" class="table-wrap" tabindex="0" aria-label="报价币种换算表"></div></details>
+      <details open><summary>五年现金流及折现过程</summary><div id="cash-flow" class="table-wrap" tabindex="0" aria-label="五年现金流计算表"></div></details>
+      <details><summary>财报输入、原始字段和换算口径</summary><div id="filing-facts" class="table-wrap" tabindex="0" aria-label="财报输入证据"></div></details>
+    </section>
+
+    <section id="reverse" class="panel" aria-labelledby="reverse-title">
+      <div class="section-heading"><div><h2 id="reverse-title">反向估值</h2><p>固定最近一次重算的情景假设，用参考价格反推五年营收复合增速。</p></div></div>
+      <form id="reverse-form" class="reverse-controls">
+        <div id="reverse-price"></div>
+        <button type="submit" id="calculate-reverse" disabled>反推增长率</button>
+      </form>
+      <p id="reverse-source" class="muted"></p>
+      <p id="implied" class="status" role="status"></p>
+    </section>
+
+    <section id="credit" class="panel" aria-labelledby="credit-title">
+      <div class="section-heading"><div><h2 id="credit-title">中国信用传导</h2><p>资金价格 → 融资去向 → 实体需求 → 公司兑现</p></div><a href="/m1-m2/">查看 M1/M2 ↗</a></div>
+      <div id="credit-linkage" class="interpretation"></div>
+      <div id="credit-stages" class="credit-grid"></div>
+    </section>
+
+    <section id="rates" class="panel" aria-labelledby="rates-title">
+      <div class="section-heading"><div><h2 id="rates-title">国债与折现率</h2><p id="rate-application"></p></div><a href="/us-valuation-credit/">查看美债曲线与信用 ↗</a></div>
+      <div id="wacc"></div>
+      <div id="market-rates" class="market-grid"></div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

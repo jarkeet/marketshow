@@ -172,6 +172,9 @@ printf '正在刷新恐惧贪婪指数...\n'
 printf '正在刷新美股估值与信用...\n'
 "$PYTHON_BIN" "$SRC_DIR/market_us_valuation_credit.py" || printf '警告：美股估值与信用页面刷新失败，将沿用已有页面。\n' >&2
 
+printf '正在刷新估值穿透日频利率...\n'
+"$PYTHON_BIN" "$SRC_DIR/market_value_research.py" || printf '警告：估值穿透利率刷新失败，将沿用已有快照。\n' >&2
+
 printf '正在刷新沪深300/中证500股债利差...\n'
 "$PYTHON_BIN" "$SRC_DIR/market_hs300_equity_bond.py" || printf '警告：股债利差刷新失败，将沿用已有缓存。\n' >&2
 

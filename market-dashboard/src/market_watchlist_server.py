@@ -29,6 +29,7 @@ from market_etf_monitor import evidence_data, replay_data, start_collector
 from market_financial_tracker import build_financial_tracker_payload, save_financial_override
 from market_gurutrack_holdings import GuruTrackUnavailable, add_manager, search_managers, tracked_managers
 from market_gurutrack_holdings import detail as holdings_detail, overview as holdings_overview
+from market_value_research import build_research, evaluate, refresh_daily
 
 
 SITE_ROOT = Path(__file__).resolve().parent.parent
@@ -40,6 +41,8 @@ SITE_ASSETS = {
     "/assets/etf-evidence.js": "text/javascript; charset=utf-8",
     "/assets/etf-monitor.css": "text/css; charset=utf-8",
     "/assets/financial-tracker.js": "text/javascript; charset=utf-8",
+    "/assets/value-research.css": "text/css; charset=utf-8",
+    "/assets/value-research.js": "text/javascript; charset=utf-8",
     "/assets/investor-holdings.js": "text/javascript; charset=utf-8",
     "/assets/investor-holdings.css": "text/css; charset=utf-8",
     "/assets/market-show-logo.png": "image/png",
@@ -76,6 +79,7 @@ def site_navigation(active):
         + _nav_link("indices", "/indices/", "指数估值")
         + _nav_link("etf-monitor", "/etf-monitor/", "汪汪队ETF买盘")
         + _nav_link("financial-tracker", "/financial-tracker/", "财报跟踪")
+        + _nav_link("value-research", "/value-research/", "估值穿透")
         + _nav_link("investor-holdings", "/investor-holdings/", "大师持仓")
     )
     dropdown_script = (
@@ -1263,6 +1267,13 @@ class WatchlistHandler(BaseHTTPRequestHandler):
                 page.replace("<!-- SITE_NAVIGATION -->", site_navigation("buffett")).encode("utf-8")
             )
             return
+        if path in ("/value-research", "/value-research/"):
+            page = (TEMPLATE_DIR / "market_value_research.html").read_text(encoding="utf-8")
+            self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("value-research")).encode("utf-8"))
+            return
+        if path == "/api/value-research":
+            self._send_json(build_research(self.server.dashboard_path.parent))
+            return
         if path in ("/financial-tracker", "/financial-tracker/"):
             page = (TEMPLATE_DIR / "market_financial_tracker.html").read_text(encoding="utf-8")
             self._send_body(
@@ -1331,6 +1342,29 @@ class WatchlistHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/value-research/refresh":
+            if self.headers.get_content_type() != "application/json":
+                self._send_json({"error": "请提交 JSON 请求"}, 415)
+                return
+            self._send_json(refresh_daily(self.server.dashboard_path.parent))
+            return
+        if path == "/api/value-research/evaluate":
+            if self.headers.get_content_type() != "application/json":
+                self._send_json({"error": "请提交 JSON 请求"}, 415)
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 8192:
+                    raise ValueError("无效的请求长度")
+                parameters = json.loads(self.rfile.read(length))
+                if not isinstance(parameters, dict):
+                    raise ValueError("请提供估值参数")
+                result = evaluate(self.server.dashboard_path.parent, parameters)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+                return
+            self._send_json(result)
+            return
         if path == "/api/investor-holdings/managers":
             if self.headers.get_content_type() != "application/json":
                 self._send_json({"error": "请提交 JSON 请求"}, 415)

@@ -733,6 +733,7 @@ th{{background:#f8fafd;color:#475569;font-weight:700}}
 <div class="mm-top-bar">
   <div>
     <h1>M1 / M2 货币供应同比增速、剪刀差与沪深300指数</h1>
+    <p><a href="/value-research/#credit">查看信用如何传到行业订单和公司现金流</a></p>
     <div class="sub">统计跨度 {meta["first_month"]} ~ {meta["latest_month"]}（共 {meta["total_months"]} 个月 · 约 {meta["years_span"]} 年） · 更新时间 {meta["updated_at"]}</div>
   </div>
   <a class="mm-back-link" href="/">← 返回市场仪表盘</a>

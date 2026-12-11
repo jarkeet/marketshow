@@ -1,0 +1,178 @@
+{
+  "usd": {
+    "source": "FRED · DGS10 / DFII10 / T10YIE",
+    "url": "https://fred.stlouisfed.org/series/DGS10",
+    "links": {"nominal": "https://fred.stlouisfed.org/series/DGS10", "real": "https://fred.stlouisfed.org/series/DFII10", "inflation": "https://fred.stlouisfed.org/series/T10YIE"},
+    "mode": "随附官方快照", "retrieved_at": "2026-12-11T06:36:01+00:00", "rows": [
+      {"date": "2026-11-02", "nominal": 4.91, "real": 2.62, "inflation": 2.29},
+      {"date": "2026-11-03", "nominal": 4.95, "real": 2.65, "inflation": 2.3},
+      {"date": "2026-11-04", "nominal": 4.9, "real": 2.64, "inflation": 2.26},
+      {"date": "2026-11-05", "nominal": 4.84, "real": 2.6, "inflation": 2.24},
+      {"date": "2026-11-06", "nominal": 4.86, "real": 2.63, "inflation": 2.23},
+      {"date": "2026-11-09", "nominal": 4.88, "real": 2.66, "inflation": 2.22},
+      {"date": "2026-11-10", "nominal": 4.98, "real": 2.78, "inflation": 2.2},
+      {"date": "2026-11-12", "nominal": 5.1, "real": 2.86, "inflation": 2.24},
+      {"date": "2026-11-13", "nominal": 5.15, "real": 2.91, "inflation": 2.24},
+      {"date": "2026-11-16", "nominal": 5.12, "real": 2.92, "inflation": 2.2},
+      {"date": "2026-11-17", "nominal": 5.1, "real": 2.89, "inflation": 2.21},
+      {"date": "2026-11-18", "nominal": 5.07, "real": 2.88, "inflation": 2.19},
+      {"date": "2026-11-19", "nominal": 5.04, "real": 2.88, "inflation": 2.16},
+      {"date": "2026-11-20", "nominal": 4.92, "real": 2.77, "inflation": 2.15},
+      {"date": "2026-11-23", "nominal": 4.92, "real": 2.79, "inflation": 2.13},
+      {"date": "2026-11-24", "nominal": 4.91, "real": 2.79, "inflation": 2.12},
+      {"date": "2026-11-25", "nominal": 4.85, "real": 2.73, "inflation": 2.12},
+      {"date": "2026-11-27", "nominal": 4.94, "real": 2.79, "inflation": 2.15},
+      {"date": "2026-11-30", "nominal": 4.93, "real": 2.78, "inflation": 2.15},
+      {"date": "2026-12-01", "nominal": 5.06, "real": 2.88, "inflation": 2.18},
+      {"date": "2026-12-02", "nominal": 5.07, "real": 2.91, "inflation": 2.16},
+      {"date": "2026-12-03", "nominal": 5.08, "real": 2.95, "inflation": 2.13},
+      {"date": "2026-12-04", "nominal": 5.01, "real": 2.9, "inflation": 2.11},
+      {"date": "2026-12-07", "nominal": 5.01, "real": 2.89, "inflation": 2.12},
+      {"date": "2026-12-08", "nominal": 5.01, "real": 2.88, "inflation": 2.13},
+      {"date": "2026-12-09", "nominal": 4.92, "real": 2.81, "inflation": 2.11}
+    ]
+  },
+  "acm": {
+    "source": "纽约联储 · ACM Daily",
+    "url": "https://www.newyorkfed.org/research/data_indicators/term-premia-tabs",
+    "file": "https://www.newyorkfed.org/medialibrary/media/research/data_indicators/ACMTermPremium.xls",
+    "mode": "随附官方快照", "retrieved_at": "2026-12-11T06:36:01+00:00", "rows": [
+      {"fitted": 4.9588699, "premium": 0.7203662, "expected": 4.2385037, "date": "2026-11-02"},
+      {"fitted": 4.9218968, "premium": 0.6748146, "expected": 4.2470822, "date": "2026-11-03"},
+      {"fitted": 4.9362881, "premium": 0.7035774, "expected": 4.2327107, "date": "2026-11-04"},
+      {"fitted": 4.8755918, "premium": 0.7198281, "expected": 4.1557637, "date": "2026-11-05"},
+      {"fitted": 4.8635701, "premium": 0.6406306, "expected": 4.2229395, "date": "2026-11-06"},
+      {"fitted": 4.9239961, "premium": 0.7066258, "expected": 4.2173703, "date": "2026-11-09"},
+      {"fitted": 4.9606251, "premium": 0.6477741, "expected": 4.3128511, "date": "2026-11-10"},
+      {"fitted": 5.0656571, "premium": 0.6725823, "expected": 4.3930748, "date": "2026-11-12"},
+      {"fitted": 5.1107816, "premium": 0.7221262, "expected": 4.3886554, "date": "2026-11-13"},
+      {"fitted": 5.0822628, "premium": 0.7328215, "expected": 4.3494413, "date": "2026-11-16"},
+      {"fitted": 5.0703499, "premium": 0.7451315, "expected": 4.3252184, "date": "2026-11-17"},
+      {"fitted": 5.0310637, "premium": 0.6894255, "expected": 4.3416382, "date": "2026-11-18"},
+      {"fitted": 5.0163487, "premium": 0.6933116, "expected": 4.3230371, "date": "2026-11-19"},
+      {"fitted": 4.955655, "premium": 0.7133592, "expected": 4.2422958, "date": "2026-11-20"},
+      {"fitted": 4.9505709, "premium": 0.6630421, "expected": 4.2875288, "date": "2026-11-23"},
+      {"fitted": 4.9286459, "premium": 0.6498577, "expected": 4.2787883, "date": "2026-11-24"},
+      {"fitted": 4.8755034, "premium": 0.6089371, "expected": 4.2665663, "date": "2026-11-25"},
+      {"fitted": 4.974209, "premium": 0.6738764, "expected": 4.3003326, "date": "2026-11-27"},
+      {"fitted": 4.9574906, "premium": 0.6304847, "expected": 4.3270059, "date": "2026-11-30"},
+      {"fitted": 5.0221227, "premium": 0.6608221, "expected": 4.3613006, "date": "2026-12-01"},
+      {"fitted": 5.0319527, "premium": 0.6504842, "expected": 4.3814685, "date": "2026-12-02"},
+      {"fitted": 5.0397073, "premium": 0.6506545, "expected": 4.3890527, "date": "2026-12-03"},
+      {"fitted": 4.9772929, "premium": 0.6294803, "expected": 4.3478126, "date": "2026-12-04"},
+      {"fitted": 5.0356609, "premium": 0.6720474, "expected": 4.3636135, "date": "2026-12-07"},
+      {"fitted": 4.9772239, "premium": 0.6149749, "expected": 4.3622489, "date": "2026-12-08"},
+      {"fitted": 4.9539832, "premium": 0.5948303, "expected": 4.3591529, "date": "2026-12-09"}
+    ]
+  },
+  "cny": {
+    "source": "中央结算公司 · 中债国债收益率曲线",
+    "url": "https://yield.chinabond.com.cn/cbweb-pbc-web/pbc/historyQuery?startDate=2026-11-01&endDate=2026-12-11&gjqx=0&qxId=hzsylqx&locale=cn_ZH",
+    "mode": "随附官方快照", "retrieved_at": "2026-12-11T06:36:01+00:00", "rows": [
+      {"date": "2026-11-05", "one": 1.171, "ten": 1.6038, "thirty": 2.0425},
+      {"date": "2026-11-06", "one": 1.1683, "ten": 1.5868, "thirty": 2.0275},
+      {"date": "2026-11-09", "one": 1.1667, "ten": 1.5874, "thirty": 2.028},
+      {"date": "2026-11-10", "one": 1.1775, "ten": 1.5965, "thirty": 2.0363},
+      {"date": "2026-11-11", "one": 1.1813, "ten": 1.6039, "thirty": 2.052},
+      {"date": "2026-11-12", "one": 1.1784, "ten": 1.6032, "thirty": 2.054},
+      {"date": "2026-11-13", "one": 1.1742, "ten": 1.6123, "thirty": 2.0595},
+      {"date": "2026-11-16", "one": 1.1711, "ten": 1.6285, "thirty": 2.082},
+      {"date": "2026-11-17", "one": 1.1705, "ten": 1.6055, "thirty": 2.057},
+      {"date": "2026-11-18", "one": 1.1759, "ten": 1.5892, "thirty": 2.0538},
+      {"date": "2026-11-19", "one": 1.1731, "ten": 1.5755, "thirty": 2.04},
+      {"date": "2026-11-20", "one": 1.1753, "ten": 1.5803, "thirty": 2.0415},
+      {"date": "2026-11-23", "one": 1.1757, "ten": 1.5861, "thirty": 2.0499},
+      {"date": "2026-11-24", "one": 1.1788, "ten": 1.5853, "thirty": 2.045},
+      {"date": "2026-11-25", "one": 1.182, "ten": 1.5914, "thirty": 2.061},
+      {"date": "2026-11-26", "one": 1.1817, "ten": 1.5912, "thirty": 2.0662},
+      {"date": "2026-11-27", "one": 1.1838, "ten": 1.5972, "thirty": 2.0732},
+      {"date": "2026-11-30", "one": 1.1733, "ten": 1.584, "thirty": 2.0706},
+      {"date": "2026-12-01", "one": 1.1713, "ten": 1.5626, "thirty": 2.0471},
+      {"date": "2026-12-02", "one": 1.1666, "ten": 1.5509, "thirty": 2.0383},
+      {"date": "2026-12-03", "one": 1.1633, "ten": 1.5578, "thirty": 2.0411},
+      {"date": "2026-12-04", "one": 1.1552, "ten": 1.558, "thirty": 2.0443},
+      {"date": "2026-12-07", "one": 1.1501, "ten": 1.5484, "thirty": 2.0185},
+      {"date": "2026-12-08", "one": 1.1488, "ten": 1.5461, "thirty": 2.0214},
+      {"date": "2026-12-09", "one": 1.1432, "ten": 1.5368, "thirty": 2.0059},
+      {"date": "2026-12-10", "one": 1.12, "ten": 1.5245, "thirty": 1.9953}
+    ]
+  },
+  "repo": {
+    "source": "中国货币网 · 银银间回购定盘 CSV",
+    "url": "https://www.chinamoney.com.cn/r/cms/www/chinamoney/data/currency/fdr-chrt.csv",
+    "mode": "随附官方快照", "retrieved_at": "2026-12-11T06:36:01+00:00", "rows": [
+      {"date": "2026-11-06", "fdr": 1.34},
+      {"date": "2026-11-09", "fdr": 1.3594},
+      {"date": "2026-11-10", "fdr": 1.34},
+      {"date": "2026-11-11", "fdr": 1.39},
+      {"date": "2026-11-12", "fdr": 1.4},
+      {"date": "2026-11-13", "fdr": 1.39},
+      {"date": "2026-11-16", "fdr": 1.4},
+      {"date": "2026-11-17", "fdr": 1.41},
+      {"date": "2026-11-18", "fdr": 1.38},
+      {"date": "2026-11-19", "fdr": 1.36},
+      {"date": "2026-11-20", "fdr": 1.37},
+      {"date": "2026-11-23", "fdr": 1.37},
+      {"date": "2026-11-24", "fdr": 1.4},
+      {"date": "2026-11-25", "fdr": 1.37},
+      {"date": "2026-11-26", "fdr": 1.36},
+      {"date": "2026-11-27", "fdr": 1.3745},
+      {"date": "2026-11-30", "fdr": 1.42},
+      {"date": "2026-12-01", "fdr": 1.38},
+      {"date": "2026-12-02", "fdr": 1.29},
+      {"date": "2026-12-03", "fdr": 1.28},
+      {"date": "2026-12-04", "fdr": 1.27},
+      {"date": "2026-12-07", "fdr": 1.28},
+      {"date": "2026-12-08", "fdr": 1.27},
+      {"date": "2026-12-09", "fdr": 1.265},
+      {"date": "2026-12-10", "fdr": 1.28},
+      {"date": "2026-12-11", "fdr": 1.27}
+    ]
+  },
+  "credit": [
+    {
+      "id": "policy", "stage": "资金价格", "label": "央行 7 天逆回购利率", "value": 1.4, "unit": "%", "period": "2026-12-09", "published": "2026-12-09", "source": "人民银行公开市场业务交易公告 2026 年第 239 号（转载）",
+      "url": "https://bank.cngold.org/c/2026-12-09/c10933292.html", "note": "同日 FDR007 可用于比较定盘价与政策操作利率。FDR007 与全天成交加权的 DR007 口径不同。"
+    },
+    {
+      "id": "dr007", "stage": "资金价格", "label": "DR007 月加权平均利率", "value": 1.34, "unit": "%", "period": "2026-10", "published": "2026-11-30", "publication_note": "转载文档日期", "source": "人民银行 2026 年 10 月金融市场运行情况",
+      "url": "https://cif.mofcom.gov.cn/cif/html/upload/20261130131018191_2026%E5%B9%B410%E6%9C%88%E9%87%91%E8%9E%8D%E5%B8%82%E5%9C%BA%E8%BF%90%E8%A1%8C%E6%83%85%E5%86%B5.pdf", "note": "环比下降 6 bp。月均价用于观察银行间资金价格，和日频逆回购利差分开读。"
+    },
+    {
+      "id": "tsf", "stage": "融资去向", "label": "社融增量", "value": 28.61, "unit": "万亿元", "period": "2026-01 至 2026-10", "published": "2026-11-13", "source": "人民银行金融统计（上海市政府转载）",
+      "url": "https://jrj.sh.gov.cn/SCGK194/20261116/00d09e641a1148d5bdee81e3f0f483de.html", "note": "累计同比少增 2.29 万亿元。"
+    },
+    {
+      "id": "gov", "stage": "融资去向", "label": "政府债券净融资", "value": 11.49, "unit": "万亿元", "period": "2026-01 至 2026-10", "published": "2026-11-13", "source": "人民银行金融统计（上海市政府转载）",
+      "url": "https://jrj.sh.gov.cn/SCGK194/20261116/00d09e641a1148d5bdee81e3f0f483de.html", "note": "社融分项，累计同比少增 4,592 亿元。关注净融资实际用于新项目、存量项目还是置换。"
+    },
+    {
+      "id": "firm", "stage": "融资去向", "label": "企事业单位中长期贷款增量", "value": 6.69, "unit": "万亿元", "period": "2026-01 至 2026-10", "published": "2026-11-13", "source": "人民银行金融统计（上海市政府转载）",
+      "url": "https://jrj.sh.gov.cn/SCGK194/20261116/00d09e641a1148d5bdee81e3f0f483de.html", "note": "部门贷款统计，含非金融企业及机关团体。与上方社融分项不相加。"
+    },
+    {
+      "id": "household", "stage": "融资去向", "label": "住户中长期贷款增量", "value": -501, "unit": "亿元", "period": "2026-01 至 2026-10", "published": "2026-11-13", "source": "人民银行金融统计（上海市政府转载）",
+      "url": "https://jrj.sh.gov.cn/SCGK194/20261116/00d09e641a1148d5bdee81e3f0f483de.html", "note": "部门贷款统计。居民信用需求需同时对照销售，暂无同口径城市高频数据。"
+    },
+    {
+      "id": "orders", "stage": "实体需求", "label": "制造业 PMI 新订单指数", "value": 49.4, "unit": "%", "period": "2026-11", "published": "2026-11-30", "source": "国家统计局 · 11 月 PMI",
+      "url": "https://www.stats.gov.cn/sj/zxfbhjd/202611/t20261130_1965955.html", "note": "环比持平，低于 50 临界点。继续核对工程机械国内销量和客户订单。"
+    },
+    {
+      "id": "construction", "stage": "实体需求", "label": "建筑业 PMI 新订单指数", "value": 45.5, "unit": "%", "period": "2026-11", "published": "2026-11-30", "source": "国家统计局 · 11 月 PMI",
+      "url": "https://www.stats.gov.cn/zwfwck/sjfb/202611/t20261130_1965955.html", "note": "环比上升 5.5 个百分点，仍低于 50 临界点。"
+    },
+    {
+      "id": "excavators", "stage": "实体需求", "label": "挖掘机国内销量", "value": 9393, "unit": "台", "period": "2026-11", "published": "2026-12-07", "source": "中国工程机械工业协会 · 主要产品销售快报（转载）",
+      "url": "https://news.d1cm.com/20261207195302.shtml", "note": "主要制造企业内销同比下降 4.56%，出口 11,207 台、同比增长 10%。内外需方向分化，国内行业销量需与公司销售和回款分别核对。"
+    },
+    {
+      "id": "sany-sales", "stage": "公司兑现", "label": "三一重工营业收入", "value": 781.09737, "unit": "亿元", "period": "2026 年前三季度", "published": "2026-10-30", "source": "三一重工第三季度报告 · 合并利润表",
+      "url": "https://static.cninfo.com.cn/finalpage/2026-10-30/1225639954.PDF#page=8", "previous": 657.41014, "note": "与上年同期比较，合并收入含海外业务，需要国内销量拆分来验证中国信用传导。"
+    },
+    {
+      "id": "sany-cash", "stage": "公司兑现", "label": "三一重工经营活动现金流量净额", "value": 124.14946, "unit": "亿元", "period": "2026 年前三季度", "published": "2026-10-30", "source": "三一重工第三季度报告 · 合并现金流量表",
+      "url": "https://static.cninfo.com.cn/finalpage/2026-10-30/1225639954.PDF#page=11", "previous": 145.47126, "note": "与上年同期比较。收入增加而经营现金流下降，继续验证应收和回款，暂不把融资改善计入基准估值。"
+    }
+  ]
+}

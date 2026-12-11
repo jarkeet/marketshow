@@ -1,0 +1,56 @@
+{
+  "macro": {
+    "date": "2026-12-10",
+    "ten_year": 1.5245,
+    "thirty_year": 1.9953,
+    "bond_url": "https://yield.chinabond.com.cn/cbweb-cbrc-web/cbrc/showCbrc",
+    "nominal_growth_url": "https://www.imf.org/-/media/files/publications/cr/2026/english/1chnea2026001-source-pdf.pdf#page=66",
+    "erp": 5.14,
+    "erp_url": "https://pages.stern.nyu.edu/~adamodar/pdfiles/country/val2dayEurope2026.pdf#page=47"
+  },
+  "companies": {
+    "1810": {
+      "prior_revenue": 280044.016,
+      "prior_url": "https://www.hkexnews.hk/listedco/listconews/sehk/2023/0426/2023042601104.pdf#page=188",
+      "working_capital_recent_floor": true,
+      "terminal_returns": [9, 11, 13],
+      "terminal_basis": "手机和 IoT 提供规模优势，汽车已进入放量期。2021–2025 年税后经营利润增量除以不扣应付及预收的经营资产增量约 13.7%。稳定期基准按 11% 估算，保留手机竞争和汽车产能利用率的变动区间。",
+      "depreciation_basis": "费用性质附注的固定资产、使用权资产及投资物业折旧与无形资产摊销合计。",
+      "capex_basis": "年报管理层讨论中的资本开支，含智能汽车工厂和设备。第五年目标考虑最近两年汽车投入。",
+      "wc_labels": ["存货＋贸易应收占用", "贸易应付释放", "客户预收释放"],
+      "rows": [
+        {"year": 2023, "revenue": 270970.141, "ebit": 14025.2, "depreciation": 4836.287, "capex": 7662.1, "pretax": 22011.047, "income_tax": 4536.851, "wc": [-521.013, 11147.623, 4026.797], "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2024/0425/2024042500842.pdf"},
+        {"year": 2024, "revenue": 365906.35, "ebit": 21518.834, "depreciation": 6318.269, "capex": 10480.2, "pretax": 28126.653, "income_tax": 4548.204, "wc": [32519.129, 36092.511, 2966.496], "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2025/0424/2025042401119.pdf"},
+        {"year": 2025, "revenue": 457286.687, "ebit": 28806.282, "depreciation": 8756.747, "capex": 18157.0, "pretax": 49646.865, "income_tax": 8080.426, "wc": [25807.774, 11925.370, 2691.526], "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0428/2026042800526.pdf"}
+      ]
+    },
+    "0700": {
+      "prior_revenue": 554552,
+      "prior_url": "https://financialfilings.com/filings/tencent-holdings-limited/annual-report/2024/19504606/",
+      "terminal_returns": [10, 12, 13],
+      "terminal_basis": "游戏、社交和广告具有规模效应。2024–2025 年税后经营利润增量除以不扣应付及递延收入的经营资产增量约 46%，其中有利润率改善和业务组合变化。考虑 AI 基建扩张和稳定期竞争，基准取 12%。",
+      "depreciation_basis": "EBITDA 对账表中的固定资产和投资物业折旧。内容摊销及相应内容支出留在经营口径内，租赁折旧也未加回。",
+      "capex_basis": "公司披露资本开支（不含媒体内容）。采用高于三年中位数的近两年投入水平作为第五年目标。",
+      "wc_labels": ["存货＋经营应收及预付占用", "应付及其他应计释放", "递延收入释放"],
+      "rows": [
+        {"year": 2023, "revenue": 609015, "ebit": 155373, "depreciation": 19908, "capex": 23893, "pretax": 161324, "income_tax": 43276, "wc": [-6341, 9393, 3821], "url": "https://financialfilings.com/filings/tencent-holdings-limited/annual-report/2024/19504606/"},
+        {"year": 2024, "revenue": 660257, "ebit": 200097, "depreciation": 21141, "capex": 76760, "pretax": 241485, "income_tax": 45018, "wc": [-1604, 4107, 16533], "url": "https://static.www.tencent.com/uploads/2026/04/09/62d786fcf3d3c8cb7e54791ee95439ac.pdf#page=19"},
+        {"year": 2025, "revenue": 751766, "ebit": 244739, "depreciation": 26580, "capex": 79198, "pretax": 277249, "income_tax": 47448, "wc": [-15676, -5004, 6143], "url": "https://static.www.tencent.com/uploads/2026/04/09/62d786fcf3d3c8cb7e54791ee95439ac.pdf#page=19"}
+      ]
+    },
+    "BABA": {
+      "prior_revenue": 868687,
+      "prior_url": "https://www.sec.gov/Archives/edgar/data/1577552/000095017024063767/baba-20240331.htm",
+      "terminal_returns": [8, 10, 12],
+      "terminal_basis": "近两年云基建扩张且即时零售压低利润。FY2026 税后营业利润除以期初期末平均经营资本约 9.4%，近期增量回报为负，成熟期基准按 10% 情景估算。",
+      "depreciation_basis": "20-F 现金流量表的固定资产折旧、减值及土地租赁成本合计，再加无形资产和版权摊销，为近似值。",
+      "capex_basis": "20-F 现金流量表购置土地及固定资产现金流。用近两年较高的 AI 基建投入校准第五年目标。",
+      "wc_labels": ["预付、应收及长期版权占用", "应计费用和应付释放", "递延收入及预收释放"],
+      "rows": [
+        {"year": 2024, "revenue": 941168, "ebit": 113350, "depreciation": 44504, "capex": 32087, "pretax": 101596, "income_tax": 22529, "wc": [37621, 27126, 2070], "url": "https://data.alibabagroup.com/ir_filings/SEC/BABA/000119312526231755/baba-20260331.htm"},
+        {"year": 2025, "revenue": 996347, "ebit": 140905, "depreciation": 42459, "capex": 85972, "pretax": 155455, "income_tax": 35445, "wc": [50590, 25873, 11224], "url": "https://data.alibabagroup.com/ir_filings/SEC/BABA/000119312526231755/baba-20260331.htm"},
+        {"year": 2026, "revenue": 1023670, "ebit": 50150, "depreciation": 47118, "capex": 126063, "pretax": 129387, "income_tax": 30045, "wc": [67931, 37933, 9462], "url": "https://data.alibabagroup.com/ir_filings/SEC/BABA/000119312526231755/baba-20260331.htm"}
+      ]
+    }
+  }
+}

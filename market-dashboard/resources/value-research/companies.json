@@ -1,0 +1,161 @@
+[
+  {
+    "code": "600031", "name": "三一重工", "exchange": "上交所", "currency": "CNY", "type": "订单驱动 · 工程机械",
+    "period": "2025-12-31", "published": "2026-03-31", "report": "https://static.cninfo.com.cn/finalpage/2026-03-31/1225061378.PDF",
+    "price": {"value": 18.43, "date": "2026-12-09", "url": "https://www.laocaifu.com/stock/600031/lishi/"},
+    "thesis": "国内项目资金到位后，先验证设备销量，再验证应收周转和经营现金流。海外业务另看当地需求。",
+    "facts": {
+      "revenue": {"label": "营业收入", "value": 89231.023, "section": "合并利润表", "note": "营业收入，不含单列利息收入。"},
+      "operating_profit": {"label": "制造业务营业利润近似值", "value": 10016.084, "section": "合并利润表", "note": "89,231.023 − 64,660.293（营业成本）− 518.106（税金及附加）− 6,414.677（销售）− 2,589.074（管理）− 5,032.789（研发）。单列的金融业务、财务费用与其他收益单独处理。"},
+      "depreciation": {"label": "折旧摊销", "value": 3207.136, "section": "现金流量表补充资料", "note": "2,721.071 固定资产折旧 + 442.489 无形资产摊销 + 43.576 长期待摊费用摊销。租赁作为经营成本的简化口径，使用权资产摊销留在经营利润中。"},
+      "capex": {"label": "购建长期经营资产支出", "value": 2771.319, "section": "合并现金流量表", "note": "购建固定资产、无形资产和其他长期资产支付的现金，按正数记录。"},
+      "cash": {"label": "期末现金及现金等价物", "value": 14904.853, "section": "合并现金流量表", "note": "以期末现金及现金等价物近似可用现金。"},
+      "investments": {"label": "额外计入的非经营投资", "value": 0, "section": "首版估值口径", "note": "保守情景假设，金融业务与其专属投资未单独估价。"},
+      "debt": {"label": "有息借款", "value": 20030.710, "section": "合并资产负债表及附注七、40", "note": "9,128.447 短期借款 + 3,048.896 一年内到期长期借款 + 7,853.367 长期借款。"},
+      "minority": {"label": "少数股东权益", "value": 1100.153, "section": "合并资产负债表", "note": "账面少数股东权益作为近似。"},
+      "shares": {"label": "期末发行股份（A 股与 H 股）", "value": 9195.004, "section": "合并资产负债表及附注七、47", "note": "按期末总股本近似估值股数，包含 A 股和 H 股，简化处理库存股和潜在稀释。人民币每股结果与 A 股收盘价比较。"}
+    },
+    "assumptions": {"growth": 6, "margin": 11.5, "capex_ratio": 4, "working_capital": 20, "terminal_growth": 2.5, "terminal_roic": 13, "tax": 22, "erp": 6, "beta": 1.1, "debt_weight": 15, "debt_spread": 2},
+    "presets": {"保守": {"growth": 2, "margin": 9.5, "working_capital": 25}, "基准": {}, "乐观": {"growth": 10, "margin": 13, "working_capital": 15}},
+    "credit_stress": {"growth": 4, "working_capital": 25},
+    "assumption_note": "基准以年报制造业务利润率约 11% 为起点，五年收入增速 6% 和营运资本投入 20% 是研究情景。看到设备销量和订单兑现后再修改增长，看到应收和现金流改善后再修改营运资本。"
+  },
+  {
+    "code": "KO", "name": "可口可乐", "exchange": "NYSE", "currency": "USD", "type": "成熟现金流 · 饮料",
+    "period": "2025-12-31", "published": "2026-02-20", "report": "https://www.sec.gov/Archives/edgar/data/21344/000162828026010047/ko-20251231.htm",
+    "price": {"value": 96.08, "date": "2026-12-09", "url": "https://chartexchange.com/symbol/nyse-ko/historical/"},
+    "thesis": "拆开销量、价格和包装成本。稳定的现金流适合检验当前价格要求多大幅度的增长或提价。",
+    "facts": {
+      "revenue": {"label": "净营业收入", "value": 47941, "section": "Consolidated Statements of Income", "note": "Net Operating Revenues。"},
+      "operating_profit": {"label": "营业利润", "value": 13762, "section": "Consolidated Statements of Income", "note": "Operating Income，使用 GAAP 披露值，经过第五年目标利润率逐步调整。"},
+      "depreciation": {"label": "折旧摊销", "value": 1050, "section": "Consolidated Statements of Cash Flows", "note": "Depreciation and amortization。"},
+      "capex": {"label": "购建固定资产支出", "value": 2112, "section": "Consolidated Statements of Cash Flows", "note": "Purchases of property, plant and equipment，按正数记录。"},
+      "cash": {"label": "现金及短期投资", "value": 13872, "section": "Consolidated Balance Sheets", "note": "10,270 现金及等价物 + 3,602 短期投资。"},
+      "investments": {"label": "权益法投资和流动有价证券", "value": 22169, "section": "Consolidated Balance Sheets", "note": "20,235 权益法投资 + 1,934 有价证券，采用账面近似。"},
+      "debt": {"label": "有息债务", "value": 45492, "section": "Consolidated Balance Sheets", "note": "1,551 短期借款 + 1,822 一年内到期长期债务 + 42,119 长期债务。经营租赁纳入经营成本。"},
+      "minority": {"label": "少数股东权益", "value": 2106, "section": "Consolidated Balance Sheets", "note": "Equity attributable to noncontrolling interests。"},
+      "shares": {"label": "年报加权平均稀释股数", "value": 4313, "section": "Consolidated Statements of Income", "note": "作为发行在外稀释股数的近似，后续回购和新发行由下个版本更新。"}
+    },
+    "assumptions": {"growth": 4, "margin": 29, "capex_ratio": 4.5, "working_capital": 5, "terminal_growth": 2.5, "terminal_roic": 20, "tax": 22, "erp": 4.5, "beta": 0.65, "debt_weight": 15, "debt_spread": 1},
+    "presets": {"保守": {"growth": 2, "margin": 26}, "基准": {}, "乐观": {"growth": 6, "margin": 31}},
+    "assumption_note": "第五年采用 29% 营业利润率，接近年报水平。增长、资本成本和终值回报率均为首版假设。后续用销量与单位售价确认增长来源，用毛利率检验提价能否覆盖投入品成本。"
+  },
+  {
+    "code": "MSFT", "name": "微软", "exchange": "NASDAQ", "currency": "USD", "type": "成长与再投资 · 云和 AI",
+    "period": "2026-06-30", "published": "2026-07-29", "report": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm",
+    "price": {"value": 457.89, "date": "2026-12-09", "url": "https://chartexchange.com/symbol/nasdaq-msft/historical/"},
+    "thesis": "对照云业务增长、营业利润率与资本开支，检验远期现金流是否足以覆盖数据中心建设和美元资金成本。",
+    "facts": {
+      "revenue": {"label": "营业收入", "value": 331839, "section": "Income Statements", "note": "Total revenue。"},
+      "operating_profit": {"label": "营业利润", "value": 155237, "section": "Income Statements", "note": "Operating income。股权激励已计入经营费用。"},
+      "depreciation": {"label": "折旧、摊销及其他", "value": 38534, "section": "Cash Flows Statements", "note": "以 Depreciation, amortization, and other 作为预测折旧摊销的近似。"},
+      "capex": {"label": "现金资本开支及融资租赁新增", "value": 140556, "section": "Cash Flows Statements · Note 13", "note": "115,948 现金购建固定资产 + 24,608 融资租赁新增使用权资产。"},
+      "cash": {"label": "现金与短期投资（扣受限）", "value": 73043, "section": "Balance Sheets · Other current assets", "note": "76,843 现金及短投减去约 3,800 受限短投。"},
+      "investments": {"label": "其他投资（扣受限）", "value": 28848, "section": "Balance Sheets · Other current assets", "note": "36,348 权益和其他投资减去约 7,500 受限投资，以账面近似。"},
+      "debt": {"label": "有息债务及融资租赁", "value": 106888, "section": "Balance Sheets · Note 13", "note": "9,227 一年内到期长期债务 + 31,067 长期债务 + 66,594 融资租赁负债。经营租赁纳入经营成本。"},
+      "minority": {"label": "单列少数股东权益", "value": 0, "section": "Balance Sheets", "note": "合并资产负债表没有单列少数股东权益，首版桥接项取 0。"},
+      "shares": {"label": "年报加权平均稀释股数", "value": 7453, "section": "Income Statements", "note": "作为发行在外稀释股数的近似。"}
+    },
+    "assumptions": {"growth": 14, "margin": 46, "capex_ratio": 20, "working_capital": 8, "terminal_growth": 3, "terminal_roic": 22, "tax": 21, "erp": 4.5, "beta": 1.05, "debt_weight": 8, "debt_spread": 0.9},
+    "presets": {"保守": {"growth": 9, "margin": 42, "capex_ratio": 26}, "基准": {}, "乐观": {"growth": 18, "margin": 49, "capex_ratio": 17}},
+    "assumption_note": "基准假设第五年资本开支占收入比例降到 20%。年报口径的现金资本开支与新融资租赁合计约占收入 42%。优先验证资本开支正常化和云业务盈利兑现，这两项的敏感度可单独重算。"
+  },
+  {
+    "code": "1810", "name": "小米集团", "exchange": "HKEX", "currency": "CNY", "type": "手机、IoT 与智能汽车",
+    "period": "2026-09-30", "published": "2026-11-24", "period_label": "截至期末的过去十二个月",
+    "report": "https://www.hkexnews.hk/listedco/listconews/sehk/2026/1124/2026112400538.pdf",
+    "annual_report": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0428/2026042800526.pdf",
+    "price": {"value": 24.28, "date": "2026-12-10", "url": "https://stockanalysis.com/quote/hkg/1810/history/"},
+    "quote": {"currency": "HKD", "unit": "港元/股", "shares_per_unit": 1, "fx": {"value": 0.85652, "date": "2026-12-10", "source": "中国外汇交易中心 · 人民币对港元汇率中间价", "url": "https://www.chinamoney.com.cn/chinese/bkccpr/index.html?tab=2"}},
+    "reference_rate": {"date": "2026-12-10", "value": 1.5245, "url": "https://yield.chinabond.com.cn/cbweb-pbc-web/pbc/historyQuery?startDate=2026-12-09&endDate=2026-12-10&gjqx=0&qxId=hzsylqx&locale=cn_ZH"},
+    "thesis": "手机毛利率和智能汽车盈利共同决定主营利润率能否恢复。",
+    "facts": {
+      "revenue": {"label": "营业收入", "value": 432219.277, "section": "三季报 · 合并利润表", "annual": true, "note": "2025 全年 457,286.687 + 2026 前三季 315,302.752 − 2025 前三季 340,370.162。"},
+      "operating_profit": {"label": "主营营业利润近似值", "value": 10523.256, "section": "三季报 · 合并利润表", "annual": true, "note": "每期用毛利减研发、销售和行政费用，再按全年加本期减同期拼接。剔除投资公允价值变化、权益法损益、其他收益及利得，以便投资资产单独估值。"},
+      "depreciation": {"label": "折旧摊销", "value": 10432.380, "section": "三季报 · 按性质分类费用", "annual": true, "note": "全年 8,756.747 + 本期前三季 7,691.533 − 同期 6,015.900，含使用权资产等披露口径。"},
+      "capex": {"label": "资本开支", "value": 15653.600, "section": "三季报 · Capital Expenditures", "note": "2025Q4 至 2026Q3 逐季加总，依次为 5,178.3、3,274.1、3,620.5、3,580.7。", "sources": [{"title": "2026 一季报（含 2025Q4）", "url": "https://ir.mi.com/static-files/098acc43-1b58-4d1b-b375-9ea25f35477b#page=28"}]},
+      "cash": {"label": "现金资源（扣受限）", "value": 192665.858, "section": "三季报 · 流动性及合并资产负债表", "note": "披露现金资源约 196,900，减受限现金 4,234.142。现金资源包含部分理财及长存款，投资资产明细剔除已计入的财资投资。"},
+      "debt": {"label": "有息借款", "value": 45453.711, "section": "三季报 · 合并资产负债表", "note": "非流动借款 27,906.615 + 流动借款 17,547.096。"},
+      "minority": {"label": "少数股东权益", "value": 120.266, "section": "三季报 · 合并资产负债表", "note": "以少数股东权益账面值近似。"},
+      "shares": {"label": "季度加权平均稀释股数（百万股）", "value": 26178.124, "section": "三季报 · 每股盈利附注", "note": "第三季度加权平均普通股 25,637.408 百万股 + 股权激励摊薄 540.716 百万股。"}
+    },
+    "investment_assets": [
+      {"id": "equity-method", "label": "权益法投资", "value": 6661.096, "section": "三季报 · 合并资产负债表", "note": "以权益法投资账面值为折价基数。", "retained": {"保守": 50, "基准": 70, "乐观": 90}},
+      {"id": "long-investments", "label": "非财资长期公允价值投资", "value": 70808.607, "section": "三季报 · 投资附注 6", "note": "长期公允价值投资 90,595.675 − 已进现金资源的财资投资 19,787.068。", "retained": {"保守": 40, "基准": 60, "乐观": 80}}
+    ],
+    "working_capital_history": {
+      "revenue_anchor": {"year": 2021, "revenue": 328309.145, "url": "https://www.hkexnews.hk/listedco/listconews/sehk/2022/0427/2022042700679.pdf#page=188"},
+      "rows": [
+        {"year": 2022, "revenue": 280044.016, "inventory_use": 5448.990, "receivables_use": -4346.873, "payables_release": -20514.286, "advances_release": 298.782,
+         "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2024/0425/2024042500842.pdf#page=329"},
+        {"year": 2023, "revenue": 270970.141, "inventory_use": -2173.795, "receivables_use": 1652.782, "payables_release": 11147.623, "advances_release": 4026.797,
+         "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2024/0425/2024042500842.pdf#page=329"},
+        {"year": 2024, "revenue": 365906.350, "inventory_use": 24131.971, "receivables_use": 8387.158, "payables_release": 36092.511, "advances_release": 2966.496,
+         "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2025/0424/2025042401119.pdf#page=361"},
+        {"year": 2025, "revenue": 457286.687, "inventory_use": 26065.762, "receivables_use": -257.988, "payables_release": 11925.370, "advances_release": 2691.526,
+         "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0428/2026042800526.pdf#page=397"}
+      ]
+    },
+    "inventory_stress": {"value": 25400, "period": "2026 年第三季度", "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1124/2026112400538.pdf#page=29"},
+    "previous_presets": {"保守": 20.68836987930, "基准": 34.10621635425, "乐观": 61.00988088875},
+    "manual_terminal": true,
+    "assumptions": {"growth": 8, "margin": 6.5, "capex_ratio": 3.9, "tax": 22, "erp": 8.7255988889, "beta": 1, "debt_weight": 10, "debt_spread": 2},
+    "presets": {"保守": {"growth": 4, "margin": 4.5, "capex_ratio": 4.5, "erp": 9.83671}, "基准": {}, "乐观": {"growth": 12, "margin": 8.5, "capex_ratio": 3.5, "erp": 7.6144877778}},
+    "assumption_note": "主营营业利润率由过去十二个月约 2.4% 逐步向第五年目标靠拢，基准目标为 6.5%。折旧摊销沿用历史收入占比，资本开支向第五年目标占比过渡。营运资本占用用财报附注的累计现金流校准。保守、基准、乐观 WACC 为 10.5%、9.5%、8.5%。"
+  },
+  {
+    "code": "0700", "name": "腾讯控股", "exchange": "HKEX", "currency": "CNY", "type": "游戏、广告与云",
+    "period": "2026-09-30", "published": "2026-11-18", "period_label": "截至期末的过去十二个月",
+    "report": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1118/2026111800448.pdf",
+    "annual_report": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0409/2026040901231.pdf",
+    "price": {"value": 349.4, "date": "2026-12-10", "url": "https://stockanalysis.com/quote/hkg/0700/history/"},
+    "quote": {"currency": "HKD", "unit": "港元/股", "shares_per_unit": 1, "fx": {"value": 0.85652, "date": "2026-12-10", "source": "中国外汇交易中心 · 人民币对港元汇率中间价", "url": "https://www.chinamoney.com.cn/chinese/bkccpr/index.html?tab=2"}},
+    "reference_rate": {"date": "2026-12-10", "value": 1.5245, "url": "https://yield.chinabond.com.cn/cbweb-pbc-web/pbc/historyQuery?startDate=2026-12-09&endDate=2026-12-10&gjqx=0&qxId=hzsylqx&locale=cn_ZH"},
+    "thesis": "用经营利润和资本开支检验 AI 投入的现金回报，将投资组合与主业现金流分别估值。",
+    "facts": {
+      "revenue": {"label": "营业收入", "value": 802950, "section": "三季报 · 合并利润表", "annual": true, "note": "2025 全年 751,766 + 2026 前三季 608,579 − 2025 前三季 557,395。"},
+      "operating_profit": {"label": "主营营业利润近似值", "value": 252591, "section": "三季报 · 合并利润表", "annual": true, "note": "逐期用营业利润减其他净利得或加回其他净损失，再做过去十二个月拼接。投资收益在经营利润之外。"},
+      "depreciation": {"label": "固定资产和投资物业折旧", "value": 37794, "section": "三季报 · EBITDA 对账表", "annual": true, "note": "26,580 + 29,882 − 18,668。现金流采用该折旧代理，内容及其他无形资产摊销留在经营成本，不作为附加现金流加回。"},
+      "capex": {"label": "资本开支", "value": 185785, "section": "三季报 · 其他财务信息", "annual": true, "note": "79,198 + 166,153 − 59,566，披露口径不包含媒体内容。"},
+      "cash": {"label": "现金及财资存款等", "value": 525727, "section": "三季报 · 净现金/债务对账", "note": "现金及现金等价物 231,717 + 定期存款及其他财资资产 294,010。"},
+      "debt": {"label": "有息债务", "value": 539429, "section": "三季报 · 净现金/债务对账", "note": "借款 380,101 + 应付票据 159,328。差额对应披露净债务 13,702。"},
+      "minority": {"label": "少数股东权益", "value": 86363, "section": "三季报 · 合并资产负债表", "note": "以少数股东权益账面值近似。"},
+      "shares": {"label": "季度加权平均稀释股数（百万股）", "value": 9125, "section": "三季报 · 每股盈利附注", "note": "第三季度加权平均在外股份 9,011 百万股 + 股权激励摊薄 114 百万股。"}
+    },
+    "investment_assets": [
+      {"id": "listed", "label": "上市被投企业", "value": 505400, "section": "三季报 · 流动性和投资组合", "note": "上市持股于 2026 年 9 月 30 日的公允价值，排除子公司。", "retained": {"保守": 70, "基准": 85, "乐观": 95}},
+      {"id": "unlisted", "label": "非上市被投企业", "value": 397200, "section": "三季报 · 流动性和投资组合", "note": "非上市持股于 2026 年 9 月 30 日的账面价值，排除子公司。", "retained": {"保守": 30, "基准": 50, "乐观": 70}}
+    ],
+    "manual_terminal": true,
+    "assumptions": {"growth": 8, "margin": 33, "capex_ratio": 13, "working_capital": 5, "tax": 20, "erp": 8.1622111111, "beta": 1, "debt_weight": 10, "debt_spread": 2},
+    "presets": {"保守": {"growth": 5, "margin": 29.5, "capex_ratio": 17, "erp": 9.2733222222}, "基准": {}, "乐观": {"growth": 11, "margin": 35, "capex_ratio": 10.5, "erp": 7.0511}},
+    "assumption_note": "基准第五年资本开支占收入的 13%，过去十二个月约 23.1%。保守、基准、乐观 WACC 为 10%、9%、8%。"
+  },
+  {
+    "code": "BABA", "name": "阿里巴巴", "exchange": "NYSE", "currency": "CNY", "type": "电商与 AI 云 · ADS",
+    "period": "2026-09-30", "published": "2026-11-19", "period_label": "截至期末的过去十二个月",
+    "report": "https://data.alibabagroup.com/ir_filings/HKEX/09988/en/202611192026111900873/2026111900873.pdf",
+    "annual_report": "https://data.alibabagroup.com/ir_filings/SEC/BABA/000119312526231755/baba-20260331.htm",
+    "price": {"value": 85.32, "date": "2026-12-10", "url": "https://chartexchange.com/symbol/nyse-baba/historical"},
+    "quote": {"currency": "USD", "unit": "美元/ADS", "shares_per_unit": 8, "ratio_url": "https://data.alibabagroup.com/ir_filings/HKEX/09988/en/202611192026111900873/2026111900873.pdf#page=32", "fx": {"value": 6.7053, "date": "2026-12-10", "source": "中国外汇交易中心 · 人民币对美元汇率中间价", "url": "https://www.chinamoney.com.cn/chinese/bkccpr/index.html?tab=2"}},
+    "reference_rate": {"date": "2026-12-10", "value": 1.5245, "url": "https://yield.chinabond.com.cn/cbweb-pbc-web/pbc/historyQuery?startDate=2026-12-09&endDate=2026-12-10&gjqx=0&qxId=hzsylqx&locale=cn_ZH"},
+    "thesis": "电商利润修复和云业务兑现需要覆盖 AI 基建再投资。先按人民币经营现金流估值，再换算为美元/ADS。",
+    "facts": {
+      "revenue": {"label": "营业收入", "value": 1068695, "section": "中报 · 合并利润表", "annual": true, "note": "截至 2026 年 3 月的财年 1,023,670 + 2026 年 9 月止六个月 540,472 − 同期 495,447。"},
+      "operating_profit": {"label": "会计营业利润", "value": 54074, "section": "中报 · 合并利润表", "annual": true, "note": "50,150 + 44,277 − 40,353。使用 GAAP 营业利润，保留股权激励及披露的商誉减值等影响。"},
+      "depreciation": {"label": "折旧摊销近似值", "value": 57277, "section": "中报 · EBITDA 对账表", "annual": true, "note": "财年折旧及减值和土地租赁成本 37,067 + 摊销 10,051 + 最新半年度同口径折旧代理 25,233 − 同期 15,074。半年度摊销沿用原值，合计为近似值。"},
+      "capex": {"label": "资本开支", "value": 174041, "section": "中报 · 投资活动现金流", "annual": true, "note": "财年购置土地使用权、固定资产 126,063 + 最新半年度 118,155 − 上年半年度 70,177。", "sources": [{"title": "2025 年 9 月止六个月报告", "url": "https://data.alibabagroup.com/ecms-files/1532295521/96ebbe16-9309-479f-b628-48b0ccc31b9c/Alibaba%20Group%20Announces%20September%20Quarter%202025%20Results%20and%20Interim%20Results%20for%20the%20Six%20Months%20Ended%20September%2030%2C%202025.pdf#page=24"}]},
+      "cash": {"label": "非受限现金、短投及其他财资投资", "value": 487929, "section": "中报 · 资金与流动性说明", "note": "合计含现金及等价物 192,143、短期投资 168,017 和其他财资投资 127,769。"},
+      "debt": {"label": "借款、票据与债券", "value": 267209, "section": "中报 · 合并资产负债表", "note": "流动借款 23,250 + 长期借款 66,241 + 优先票据 114,577 + 可转债 54,298 + 可交换债 8,843。可转债作为债务扣除。"},
+      "minority": {"label": "少数股东权益及夹层权益", "value": 63744, "section": "中报 · 合并资产负债表", "note": "少数股东权益 56,101 + Mezzanine Equity 7,643。"},
+      "shares": {"label": "估值普通股数（百万股）", "value": 19246, "section": "中报 · 每股及每 ADS 收益", "note": "季内加权平均普通股 19,127 百万股加半年度股权激励摊薄估计 119 百万股。可转债已扣作债务，此处不同时计入转股稀释。"}
+    },
+    "investment_assets": [
+      {"id": "non-treasury", "label": "权益法投资与其他非财资投资", "value": 535119, "section": "中报 · 合并资产负债表与资金说明", "note": "流动权益证券和其他投资 67,081 + 非流动同类 403,249 + 权益法投资 192,558 − 已计入现金的其他财资投资 127,769。", "retained": {"保守": 45, "基准": 65, "乐观": 85}}
+    ],
+    "manual_terminal": true,
+    "assumptions": {"growth": 10, "margin": 10.5, "capex_ratio": 9.5, "working_capital": 7, "tax": 22, "erp": 9.2811544444, "beta": 1, "debt_weight": 10, "debt_spread": 2},
+    "presets": {"保守": {"growth": 6, "margin": 7.5, "capex_ratio": 13, "erp": 10.3922655556}, "基准": {}, "乐观": {"growth": 14, "margin": 13, "capex_ratio": 8, "erp": 8.1700433333}},
+    "assumption_note": "基准第五年营业利润率为 10.5%，资本开支率由约 16.3% 回落到 9.5%。保守、基准、乐观 WACC 为 11%、10%、9%。早期现金流可能为负，终值现值占比可以超过 100%。"
+  }
+]
