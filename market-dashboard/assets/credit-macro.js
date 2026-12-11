@@ -60,8 +60,8 @@
     span.style.background = (palette[label] || "#24537c") + "12";
     return span;
   }
-  function table(headers, rows) {
-    return '<div class="table-wrap" tabindex="0" role="region" aria-label="指标评级规则，可横向滚动"><table class="reference-table"><thead><tr>' +
+  function table(headers, rows, className = "") {
+    return '<div class="table-wrap" tabindex="0" role="region" aria-label="指标评级规则，可横向滚动"><table class="reference-table '+className+'"><thead><tr>' +
       headers.map(h => "<th scope='col'>" + h + "</th>").join("") +
       "</tr></thead><tbody>" + rows.map(row => "<tr>" + row.map(cell => "<td>" + cell + "</td>").join("") + "</tr>").join("") +
       "</tbody></table></div>";
@@ -142,13 +142,29 @@
   function curveManualGuide() {
     return '<p><strong>使用顺序：</strong>①10Y−3M当主裁判，决定五级水位；10Y−2Y当政策预期前哨。②检查倒挂持续性。③比较1个月/3个月动态形态。④排查双曲线背离，再由HY OAS和已发布SLOOS交叉验证。</p>'+
       '<p>本页按用户提供的《完整评级与实战分析手册》执行。以下水位、概率区间和配置措辞属于手册参考，不是纽约联储实时模型输出或经本页验证的收益承诺；“未来12个月内”和“12个月后处于衰退”并不相同，本页不自动测算概率。</p>'+
-      table(["10Y−3M水位","静态评级","手册概率参考（非实时模型）","周期解读与手册参考"],[
-        ["< −50 bp（<−0.50%）","深度倒挂 / 高危预警",">30%–40%","限制性资金环境；左侧结构防守，关注高杠杆及再融资压力，不把首次倒挂当成清仓信号。"],
-        ["−50 至 <0 bp","轻度倒挂 / 黄灯","约15%–30%","资金偏紧；控制风险敞口，跟踪HY OAS是否走阔。"],
-        ["0 至 <50 bp","平坦 / 临界带","约10%–18%","方向决定风险：从上向下为紧缩前兆；持续深度倒挂后快速牛陡回到此区，应优先查信用。"],
-        ["50 至150 bp（含两端）","正常陡峭 / 绿灯水位","一般<12%","常见于扩张环境；但仍须核对动态与信用，不将绿灯水位直接等同于健康扩张组合。"],
-        [">150 bp","极端陡峭 / 复苏参考","一般<5%","手册视为衰退末期或复苏初期参考；若因长端剧烈上行造成，不自动判为进攻窗口。"]
-      ])+
+      '<h4>表一：静态五级水位评级（以 <code>10Y−3M</code> 为基准）</h4>'+
+      table(["<code>10Y−3M</code> 利差区间<br>（百分比 / 基点）","静态评级","纽约联储模型<br>未来1年衰退概率","宏观周期含义","美股基准仓位建议"],[
+        ["<strong><code>&lt; −0.50%</code></strong><br>（<code>−50 bps</code> 以下）",
+          "<strong>深度倒挂</strong><br>（高危预警）","一般 <strong>&gt; 30%–40%</strong>",
+          "货币政策处于高度限制性状态，银行“借短贷长”严重亏损并收紧放贷，未来 6–24 个月衰退概率显著上升。",
+          "<strong>左侧结构防守</strong>：不急于清空大盘（常有惯性冲高），但应逐步砍掉高杠杆、未盈利小盘股，向现金流稳健的龙头集中。"],
+        ["<strong><code>[−0.50%, 0%)</code></strong><br>（<code>−50</code> 至 <code>0 bps</code>）",
+          "<strong>轻度倒挂</strong><br>（黄灯警戒）","约 <strong>15%–30%</strong>",
+          "资金面持续偏紧，企业借贷与扩产意愿降温，高估值成长股对利率波动高度敏感。",
+          "<strong>控制仓位上限</strong>：避免加杠杆追高，密切跟踪 HY OAS 是否开始走阔。"],
+        ["<strong><code>[0%, +0.50%)</code></strong><br>（<code>0</code> 至 <code>+50 bps</code>）",
+          "<strong>平坦 / 临界带</strong><br>（方向决定风险）","约 <strong>10%–18%</strong>",
+          "处于历史正常均值下方：<strong>从上往下跌破</strong>是紧缩预警前奏；<strong>刚结束深度倒挂从下往上冲回</strong>通常是暴风雨前夜。",
+          "<strong>按方向决策</strong>：<br>• 若温和走平，维持均衡配置；<br>• 若因短端利率暴跌而结束倒挂，<strong>立刻启动最高级别防守</strong>。"],
+        ["<strong><code>[+0.50%, +1.50%]</code></strong><br>（<code>+50</code> 至 <code>+150 bps</code>）",
+          "<strong>正常陡峭</strong><br>（健康绿灯）","一般 <strong>&lt; 12%</strong>",
+          "借钱期限越长利息越高，银行放贷利润合理，实体信贷渠道畅通，属于最健康的经济扩张斜率。",
+          "<strong>宏观顺风期</strong>：维持正常偏多基准仓位，聚焦公司基本面与盈利增长。"],
+        ["<strong><code>&gt; +1.50%</code></strong><br>（<code>+150 bps</code> 以上）",
+          "<strong>极端陡峭</strong><br>（复苏信号）","一般 <strong>&lt; 5%</strong>",
+          "多出现在经济衰退末期或复苏初期——美联储将短期利率压至极低位，市场预期未来经济将强力复苏。",
+          "<strong>强进攻窗口</strong>：通常对应大级别熊市见底后的主升浪起点，适合积极配置顺周期与成长资产。"]
+      ],"curve-static-ratings")+
       '<p><strong>动态四形态：</strong>牛＝国债收益率下降、债券价格上升；熊＝收益率上升。陡＝长减短增加，平＝长减短减少。两端必须同向才归入四形态；单端不动、方向相反或同幅移动单独列示。</p>'+
       table(["动态形态","利率变化","手册风险解读与核对点"],[
         ["熊平","两端都上升，短端升得更快","中度风险参考：紧缩预期、估值压力；不能仅凭曲线确认已加息。"],
@@ -281,19 +297,22 @@
         }
       },
       tip(row) {
-        const lines = [row[0]];
-        for (const [index, name] of [[4,"主裁判10Y−3M"],[3,"前哨10Y−2Y"]]) {
+        const lines = [row[0]+" · "+curveWindow+"日观察"];
+        for (const [index, name] of [[4,"10Y−3M"],[3,"10Y−2Y"]]) {
           const item = row[index];
-          if (!item) { lines.push(name + "　当日数据缺失"); continue; }
-          const motion=curveMotion(item);
-          lines.push(name + "　" + format(item[1]) + " bp · " + (index===4?curvePosition(item):"仅作前哨"),
-            "长端 / 短端　" + format(item[2], 2) + "% / " + format(item[3], 2) + "%",
-            curveWindow+"日长端/短端Δ "+signed(motion.long_change)+" / "+signed(motion.short_change)+" bp",
-            "形态 "+motion.shape+" · 利差Δ "+signed(motion.spread_change)+" bp"+(motion.rapid_bull?" · 快速牛陡":""),curvePhase(item));
-          if(item[10]?.source_mismatch_bp!=null) lines.push("官方利差与原始端点不一致，该日仅保留水位，动态留空。");
+          lines.push(name+"　"+(item?format(item[1])+" bp · "+(index===4?curvePosition(item):"前哨"):"缺数据"));
+        }
+        const primary=row[4];
+        if(primary) {
+          const motion=curveMotion(primary), meta=primary[10];
+          lines.push(motion.spread_change==null?"主曲线形态待确认":"主曲线："+(motion.rapid_bull?"快速牛陡":motion.shape)+" · Δ "+signed(motion.spread_change)+" bp");
+          if(primary[1]<0) lines.push("倒挂"+meta.inversion_calendar_days+"天 · "+(meta.confirmed_inversion?"已确认":"待持续确认"));
+          else if(meta.recent_deep_exit) lines.push("深度倒挂解除："+meta.last_deep_exit);
         }
         const decision=curveDecision(row);
-        if(decision) lines.push("组合："+decision.label,curveCreditText(decision));
+        const labels={crisis:"危机确认（红灯）",await_credit:"牛陡待信用确认",missing_pair:"前哨缺同日报价",noise:"倒挂待持续确认",
+          easing_divergence:"降息抢跑背离",hiking_divergence:"加息抢跑",tight_consumption:"紧缩消耗（橙灯）",expansion:"健康扩张参考",bear_unknown:"熊陡性质待确认"};
+        if(decision&&decision.id!=="static"&&decision.id!=="noise") lines.push("组合："+(labels[decision.id]||decision.label));
         return lines.join("\n");
       }
     }
@@ -438,7 +457,8 @@
       const shown = years ? rows.filter(row => row[0] >= from) : rows;
       panel.querySelector(".range-date").textContent = shown[0][0] + " 至 " + last + " · " + shown.length + " 个有效观测" +
         (config.key === "ccc" ? " · 数据覆盖 "+rows[0][0]+" 至 "+last : "");
-      const width = Math.max(260, chart.clientWidth), left = 54, right = width - (config.rating || config.key === "yieldcurve" ? 58 : 16), top = 24, bottom = 220;
+      const width = Math.max(260, chart.clientWidth), height = config.key === "yieldcurve" ? (width<540?360:420) : 250;
+      const left = 54, right = width - (config.rating || config.key === "yieldcurve" ? 58 : 16), top = 24, bottom = height-30;
       const values = shown.flatMap(row => config.series.map(s => row[s.column])).filter(v => v != null);
       if(config.key === "yieldcurve") values.push(-50,0,50,150);
       if (!values.length) {
@@ -452,7 +472,7 @@
       const firstTime = Date.parse(shown[0][0]), lastTime = Date.parse(last);
       const x = row => left + (right-left)*(Date.parse(row[0])-firstTime)/Math.max(1, lastTime-firstTime);
       const y = value => bottom - (bottom-top)*(value-lo)/(hi-lo);
-      svg.setAttribute("viewBox", "0 0 " + width + " 250");
+      svg.setAttribute("viewBox", "0 0 " + width + " " + height);
       svg.replaceChildren();
       function element(tag, attrs, text) {
         const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -511,7 +531,7 @@
       const ticks = Math.min(width < 540 ? 3 : 6, shown.length);
       for (let i = 0; i < ticks; i++) {
         const row = shown[Math.round((shown.length-1)*i/Math.max(1, ticks-1))];
-        element("text", {x:x(row), y:244, "text-anchor":i === 0 ? "start" : i === ticks-1 ? "end" : "middle"}, row[0]);
+        element("text", {x:x(row), y:height-6, "text-anchor":i === 0 ? "start" : i === ticks-1 ? "end" : "middle"}, row[0]);
       }
       const guide = element("line", {y1:top, y2:bottom, stroke:"#718197", "stroke-dasharray":"3 3", visibility:"hidden"});
       const dots = config.series.map(s => element("circle", {r:4, fill:s.color, stroke:"#fff", "stroke-width":1.5, visibility:"hidden"}));
@@ -532,6 +552,10 @@
         });
         tip.textContent = config.tip(row);
         positionTip(chart, tip, px*chart.clientWidth/width);
+        if(config.key === "yieldcurve") {
+          const value=row[2]??row[1];
+          if(value!=null&&y(value)<(top+bottom)/2) tip.style.top=Math.max(8,(bottom*chart.clientWidth/width)-tip.offsetHeight-8)+"px";
+        }
       }
       chart.onpointermove = chart.onpointerdown = event => {
         const box = svg.getBoundingClientRect(), px = (event.clientX-box.left)*width/box.width;
