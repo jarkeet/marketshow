@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>近期操作信号 · MarketShow</title>
+  <link rel="stylesheet" href="/assets/market-site.css">
+  <link rel="stylesheet" href="/assets/quant-backtest.css">
+  <link rel="stylesheet" href="/assets/quant-signals.css">
+  <script src="/assets/quant-signals.js" defer></script>
+</head>
+<body class="qb-page qs-page">
+  <!-- SITE_NAVIGATION -->
+  <main class="qb-shell" id="signals-app">
+    <header class="qb-hero">
+      <div class="qb-hero-main">
+        <div class="qb-eyebrow">DAILY OPTIMAL STRATEGY SCANNER · ZERO LOOK-AHEAD</div>
+        <h1>近期操作信号</h1>
+        <p class="qb-subtitle">为全部 39 只宽基、行业与港股指数匹配各自最佳量化模型（模型 A / B / C / D），每日自动巡检建仓、加减仓、清仓与止损触发状态，依次呈现活跃机会与完整回测轨迹。</p>
+        <div class="qb-calib-bar">
+          <span class="qb-pill" id="qs-calib-summary">按日自动分配最佳策略 · 口径：单边 2.5 bps · 现金利率 0.0%</span>
+          <a class="qb-link-btn" href="/quant-backtest/">前往自定义多模型回测工作台 →</a>
+        </div>
+      </div>
+      <div class="qb-hero-actions">
+        <button type="button" class="qb-btn qb-btn-primary qb-btn-lg" id="qs-refresh-btn">
+          <span class="qb-run-dot" aria-hidden="true"></span>
+          <span id="qs-refresh-label">立即刷新信号</span>
+        </button>
+        <span class="qb-status-text" id="qs-run-meta" role="status">正在加载每日信号…</span>
+      </div>
+    </header>
+
+    <div class="qb-error-banner" id="qs-error-banner" hidden></div>
+
+    <div id="qs-loading-box" class="qb-card qs-loading-box">
+      <p>正在为 39 只指数运行各自最佳量化策略并扫描近期触发信号，请稍候…</p>
+    </div>
+
+    <div id="qs-content" hidden>
+      <div class="qb-kpi-grid" id="qs-kpi-grid"></div>
+
+      <section class="qb-card qs-alloc-card" id="sec-qs-alloc" aria-label="四模型覆盖分工明细">
+        <div class="qs-alloc-head">
+          <div>
+            <h2>四模型覆盖分工与 39 只指数分配清单</h2>
+            <p class="qb-hint" id="qs-alloc-sub">模型 A 仅分配给估值稳态且满 10 年的 5 只指数；其余 7 只宽基中，中证500/中证1000/科创50/创业板50/中证800/科创综指/北证50 属高成长/偏新样本，深证成指属宽幅震荡，按历史回测分别匹配模型 C 或模型 B。</p>
+          </div>
+          <button type="button" class="qs-more-btn" id="qs-alloc-toggle" style="margin-top:0;">收起分工明细</button>
+        </div>
+        <div class="qs-alloc-grid" id="qs-alloc-grid"></div>
+      </section>
+
+      <section class="qb-card qs-filter-card" aria-label="信号筛选栏">
+        <div class="qs-toolbar">
+          <div class="qs-toolbar-row">
+            <div class="qs-ctrl-group">
+              <span class="qb-chart-ctrl-label">回看窗口：</span>
+              <div class="qb-seg-tabs" id="qs-lookback-tabs">
+                <button type="button" data-lb="7" aria-pressed="true">近 7 交易日</button>
+                <button type="button" data-lb="14" aria-pressed="false">近 14 交易日</button>
+                <button type="button" data-lb="30" aria-pressed="false">近 30 交易日</button>
+              </div>
+            </div>
+            <div class="qs-ctrl-group">
+              <span class="qb-chart-ctrl-label">信号筛选：</span>
+              <div class="qb-seg-tabs" id="qs-status-tabs">
+                <button type="button" data-status="active" aria-pressed="true">全部活跃信号</button>
+                <button type="button" data-status="recent_buy" aria-pressed="false">近期建仓/加仓</button>
+                <button type="button" data-status="holding" aria-pressed="false">持仓中</button>
+                <button type="button" data-status="recent_change" aria-pressed="false">近期减仓/清仓/止损</button>
+                <button type="button" data-status="all" aria-pressed="false">全部 39 只(含空仓)</button>
+              </div>
+            </div>
+          </div>
+          <div class="qs-toolbar-row">
+            <div class="qs-ctrl-group">
+              <span class="qb-chart-ctrl-label">归属模型：</span>
+              <div class="qb-seg-tabs" id="qs-model-tabs">
+                <button type="button" data-mk="all" aria-pressed="true">全部模型</button>
+                <button type="button" data-mk="model_a" aria-pressed="false">模型 A</button>
+                <button type="button" data-mk="model_b" aria-pressed="false">模型 B</button>
+                <button type="button" data-mk="model_c" aria-pressed="false">模型 C</button>
+                <button type="button" data-mk="model_d" aria-pressed="false">模型 D</button>
+              </div>
+            </div>
+            <div class="qs-search-wrap">
+              <input type="search" class="qb-search" id="qs-search" placeholder="搜索指数名称、代码或规则…">
+              <span class="qb-badge" id="qs-visible-badge">0 只</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="qb-card qb-section" id="sec-qs-overview">
+        <div class="qb-section-head">
+          <div>
+            <h2>一、最佳策略分配与近期信号速览表</h2>
+            <p class="qb-hint" id="qs-overview-sub">点击任意行「查看详情 ↓」可快速定位到下方对应指数的完整净值曲线与交易明细。</p>
+          </div>
+        </div>
+        <div class="qb-table-wrap" id="qs-summary-table-wrap"></div>
+      </section>
+
+      <section id="sec-qs-feed">
+        <div class="qb-section-head qs-feed-title">
+          <div>
+            <h2>二、触发活跃指数净值曲线、逐年收益对照与交易明细（依次展示）</h2>
+            <p class="qb-hint">默认优先展示近期触发建仓、加仓、减仓、清仓/止损与当前持仓中的指数；每张图表均支持图例开关、滚轮缩放、拖拽平移与点击点位查看具体触发规则。</p>
+          </div>
+        </div>
+        <div class="qs-feed" id="qs-cards-feed"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

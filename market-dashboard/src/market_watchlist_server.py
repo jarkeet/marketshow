@@ -22,6 +22,8 @@ from urllib3.util.retry import Retry
 from market_index_holdings import load_index_holdings
 from market_index_market import index_market_data
 from market_index_valuation import INDICES, index_valuation_data
+from market_quant_backtest import get_quant_catalog, run_custom_backtest
+from market_quant_signals import get_recent_signals_payload
 from market_etf_history import HistoryBackfill
 from market_etf_monitor import DB_PATH as ETF_DB_PATH
 from market_etf_monitor import dashboard_data as etf_dashboard_data
@@ -37,6 +39,10 @@ TEMPLATE_DIR = SITE_ROOT / "templates"
 SITE_ASSETS = {
     "/assets/market-site.css": "text/css; charset=utf-8",
     "/assets/index-valuation.js": "text/javascript; charset=utf-8",
+    "/assets/quant-backtest.css": "text/css; charset=utf-8",
+    "/assets/quant-backtest.js": "text/javascript; charset=utf-8",
+    "/assets/quant-signals.css": "text/css; charset=utf-8",
+    "/assets/quant-signals.js": "text/javascript; charset=utf-8",
     "/assets/etf-monitor.js": "text/javascript; charset=utf-8",
     "/assets/etf-evidence.js": "text/javascript; charset=utf-8",
     "/assets/etf-monitor.css": "text/css; charset=utf-8",
@@ -77,6 +83,7 @@ def site_navigation(active):
         + _nav_link("sentiment-120d", "/sentiment-120d/", "近120日情绪")
         + indicator_dropdown
         + _nav_link("indices", "/indices/", "指数估值")
+        + _nav_link("quant-backtest", "/quant-backtest/", "量化回测")
         + _nav_link("etf-monitor", "/etf-monitor/", "汪汪队ETF买盘")
         + _nav_link("financial-tracker", "/financial-tracker/", "财报跟踪")
         + _nav_link("value-research", "/value-research/", "估值穿透")
@@ -1154,6 +1161,32 @@ class WatchlistHandler(BaseHTTPRequestHandler):
             page = (TEMPLATE_DIR / "market_index_valuation.html").read_text(encoding="utf-8")
             self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("indices")).encode("utf-8"))
             return
+        if path in ("/quant-backtest", "/quant-backtest/"):
+            page = (TEMPLATE_DIR / "market_quant_backtest.html").read_text(encoding="utf-8")
+            self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("quant-backtest")).encode("utf-8"))
+            return
+        if path == "/api/quant-backtest/catalog":
+            self._send_json(get_quant_catalog())
+            return
+        if path in ("/quant-signals", "/quant-signals/"):
+            page = (TEMPLATE_DIR / "market_quant_signals.html").read_text(encoding="utf-8")
+            self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("quant-backtest")).encode("utf-8"))
+            return
+        if path == "/api/quant-signals/overview":
+            qs = parse_qs(parsed.query)
+            try:
+                lb = int((qs.get("lookback_days") or ["7"])[0])
+            except ValueError:
+                lb = 7
+            refresh_flag = str((qs.get("refresh") or [""])[0]).lower() in ("1", "true", "yes")
+            try:
+                payload = get_recent_signals_payload(lookback_days=lb, force_refresh=refresh_flag)
+            except Exception as error:
+                self.log_message("Quant signals error: %s", error)
+                self._send_json({"error": f"近期操作信号生成失败：{error}"}, 500)
+                return
+            self._send_json(payload)
+            return
         valuation_api = re.fullmatch(r"/api/index-valuations(?:/([a-z0-9]+))?/?", path)
         if valuation_api and (valuation_api[1] is None or valuation_api[1] in INDICES):
             try:
@@ -1342,6 +1375,45 @@ class WatchlistHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/quant-backtest/run":
+            if self.headers.get_content_type() != "application/json":
+                self._send_json({"error": "请提交 JSON 请求"}, 415)
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 65536:
+                    raise ValueError("无效的请求长度")
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError("请提供有效的回测配置")
+                result = run_custom_backtest(payload)
+            except (ValueError, json.JSONDecodeError) as error:
+                self._send_json({"error": str(error)}, 400)
+                return
+            except Exception as error:
+                self.log_message("Quant backtest error: %s", error)
+                self._send_json({"error": f"回测计算失败：{error}"}, 500)
+                return
+            self._send_json(result)
+            return
+        if path == "/api/quant-signals/refresh":
+            lb = 7
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if 0 < length <= 8192:
+                    req_obj = json.loads(self.rfile.read(length))
+                    if isinstance(req_obj, dict) and req_obj.get("lookback_days") is not None:
+                        lb = int(req_obj["lookback_days"])
+            except (ValueError, TypeError, json.JSONDecodeError):
+                lb = 7
+            try:
+                payload = get_recent_signals_payload(lookback_days=lb, force_refresh=True)
+            except Exception as error:
+                self.log_message("Quant signals refresh error: %s", error)
+                self._send_json({"error": f"刷新近期操作信号失败：{error}"}, 500)
+                return
+            self._send_json(payload)
+            return
         if path == "/api/value-research/refresh":
             if self.headers.get_content_type() != "application/json":
                 self._send_json({"error": "请提交 JSON 请求"}, 415)
@@ -1364,6 +1436,24 @@ class WatchlistHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(error)}, 400)
                 return
             self._send_json(result)
+            return
+        if path == "/api/quant-signals/refresh":
+            lb = 7
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if 0 < length <= 8192:
+                    req_obj = json.loads(self.rfile.read(length))
+                    if isinstance(req_obj, dict) and req_obj.get("lookback_days") is not None:
+                        lb = int(req_obj["lookback_days"])
+            except (ValueError, TypeError, json.JSONDecodeError):
+                lb = 7
+            try:
+                payload = get_recent_signals_payload(lookback_days=lb, force_refresh=True)
+            except Exception as error:
+                self.log_message("Quant signals refresh error: %s", error)
+                self._send_json({"error": f"刷新近期操作信号失败：{error}"}, 500)
+                return
+            self._send_json(payload)
             return
         if path == "/api/investor-holdings/managers":
             if self.headers.get_content_type() != "application/json":

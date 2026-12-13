@@ -29,6 +29,9 @@ INDICES = {
     "zz1000": ("000852", "中证1000", "宽基"),
     "sz50": ("000016", "上证50", "宽基"),
     "kc50": ("000688", "科创50", "宽基"),
+    "kczz": ("000680", "科创综指", "宽基"),
+    "cyb50": ("399673", "创业板50", "宽基"),
+    "bz50": ("899050", "北证50", "宽基"),
     "zzhl": ("000922", "中证红利", "风格"),
     "zzyy": ("000933", "中证医药", "行业"),
     "zzbank": ("399986", "中证银行", "行业"),
@@ -72,7 +75,7 @@ CSI_FACTSHEET_URL = "https://oss-ch.csindex.com.cn/static/html/csindex/public/up
 CSI_FACTSHEET_ROE_CODES = {"399965", "931479"}
 CNI_DETAIL_URL = "https://www.cnindex.com.cn/module/index-detail.html?act_menu=1&indexCode="
 CNI_DAILY_URL = "https://hq.cnindex.com.cn/market/market/getIndexDailyData"
-CNI_CODES = {"399001", "399006", "980017"}
+CNI_CODES = {"399001", "399006", "399673", "980017"}
 GOLD_ETF_CODE = "518880"
 GOLD_BENCHMARK_URL = "https://www.sge.com.cn/cpfw/hjetf/1000000011"
 TENCENT_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
@@ -82,10 +85,10 @@ MAINLAND_ETF_CODES = {
 }
 MAINLAND_BALANCED_METRICS = {
     "000001": ("pb",), "399001": ("pe", "pb"), "399006": ("pe", "pb"),
-    "980017": ("pe", "pb"), "000813": ("pe", "pb"),
+    "399673": ("pe", "pb"), "980017": ("pe", "pb"), "000813": ("pe", "pb"),
 }
 BALANCED_PB_FALLBACK_CODES = {
-    "000016", "000300", "000688", "000819", "000852", "000905", "000906",
+    "000016", "000300", "000680", "000688", "000819", "000852", "000905", "000906",
     "000922", "000928", "000932", "000933", "399965", "399967", "399975",
     "399976", "399986", "399997", "399998", "H30184", "H30590",
     "930851", "930986", "931079", "931160", "931494",
@@ -107,7 +110,7 @@ WEIGHT_URL = (
     "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/file/autofile/closeweight/"
 )
 CACHE = ROOT / "data" / "market_index_valuations.json"
-CACHE_VERSION = 6
+CACHE_VERSION = 7
 MIN_HISTORY_WEEKS = 52
 MARKET_TZ = ZoneInfo("Asia/Shanghai")
 _REFRESH_LOCK = Lock()
@@ -141,7 +144,7 @@ def _date_rows(points):
 
 def _official_pe(code, today):
     params = {
-        "indexCode": code, "startDate": "20050101", "endDate": today.strftime("%Y%m%d"),
+        "indexCode": code, "startDate": "20000101", "endDate": today.strftime("%Y%m%d"),
     }
     try:
         response = _get(CSI_URL, params=params)
@@ -153,6 +156,7 @@ def _official_pe(code, today):
         columns=["date", "close", "pe"],
     )
     frame["date"] = pd.to_datetime(frame["date"], format="%Y%m%d", errors="coerce")
+    frame = frame[~(frame.date.dt.month.eq(1) & frame.date.dt.day.eq(1))]
     for field in ("close", "pe"):
         frame[field] = pd.to_numeric(frame[field], errors="coerce")
     market = (
@@ -163,17 +167,14 @@ def _official_pe(code, today):
     if frame.empty:
         raise ValueError(f"No official PE data for {code}")
     last = frame.iloc[-1]
-    cutoff = (last.date - pd.DateOffset(years=10)).strftime("%Y-%m-%d")
     return {
         "date": last.date.strftime("%Y-%m-%d"),
         "start": frame.date.iloc[0].strftime("%Y-%m-%d"),
         "pe": float(last.pe),
         "close": float(last.close),
-        "pe_pct": [
-            row for row in _date_rows(_rolling_percentile(frame)) if row[0] >= cutoff
-        ],
-        "values": _date_rows(_weekly_series(frame[frame.date.ge(cutoff)])),
-        "closes": _date_rows(_weekly_series(market[market.date.ge(cutoff)], "close")),
+        "pe_pct": _date_rows(_rolling_percentile(frame)),
+        "values": _date_rows(_weekly_series(frame)),
+        "closes": _date_rows(_weekly_series(market, "close")),
         "recentCloses": {day.strftime("%Y-%m-%d"): float(close)
                          for day, close in market[["date", "close"]].tail(400).itertuples(index=False, name=None)},
     }
@@ -193,7 +194,7 @@ def _danjuan_symbol(slug, code):
         return HK_INDICES[slug].get("snapshot")
     if code == GOLD_ETF_CODE:
         return None
-    prefix = "SZ" if code in CNI_CODES or code.startswith("399") else "SH"
+    prefix = "BJ" if code.startswith("899") else "SZ" if code in CNI_CODES or code.startswith("399") else "SH"
     return DJ_SYMBOLS.get(code, prefix + code)
 
 
@@ -284,6 +285,8 @@ def _jiucai_symbol(slug, code):
         return f"{symbol}.HI"
     if code == "980017":
         return f"{code}.CNI"
+    if code.startswith("899"):
+        return f"{code}.BJ"
     if code.startswith("399"):
         return f"{code}.SZ"
     suffix = "SH" if code.startswith("000") and code != "000813" else "CSI"
@@ -383,20 +386,28 @@ def _refresh_valuation_fallback(cached, now, slot):
 
 def _cni_closes(code, now):
     today = now.date()
-    start = (pd.Timestamp(today) - pd.DateOffset(years=10)).date().isoformat()
     latest = (today if now.hour >= 16 else today - timedelta(days=1)).isoformat()
-    data = _get(CNI_DAILY_URL, params={
-        "indexCode": code, "startDate": start, "endDate": today.isoformat(),
-    }).json()["data"]
-    if not data or data["indexCode"] != code:
-        raise ValueError(f"Unexpected CNI price history for {code}")
-    fields = data["item"]
-    timestamp_column, close_column = fields.index("timestamp"), fields.index("close")
     closes = {}
-    for row in data["data"]:
-        day = _quote_date(row[timestamp_column])
-        if start <= day <= latest and (value := _number(row[close_column])) is not None:
-            closes[day] = value
+    start_year = 2000
+    while start_year <= today.year:
+        chunk_start = f"{start_year:04d}-01-01"
+        chunk_end = min(today, date(start_year + 9, 12, 31)).isoformat()
+        params = {"indexCode": code, "startDate": chunk_start, "endDate": chunk_end}
+        try:
+            payload = _get(CNI_DAILY_URL, params=params).json()
+        except (requests.Timeout, requests.ConnectionError):
+            payload = _get(CNI_DAILY_URL, params=params).json()
+        data = payload.get("data")
+        if data and data.get("data"):
+            if data.get("indexCode") != code:
+                raise ValueError(f"Unexpected CNI price history for {code}")
+            fields = data["item"]
+            timestamp_column, close_column = fields.index("timestamp"), fields.index("close")
+            for row in data["data"]:
+                day = _quote_date(row[timestamp_column])
+                if chunk_start <= day <= latest and (value := _number(row[close_column])) is not None:
+                    closes[day] = value
+        start_year += 10
     if not closes:
         raise ValueError(f"No valid CNI closing prices for {code}")
     return closes
@@ -581,8 +592,10 @@ def _refresh(cached, now, slot, slugs):
                 records[slug].setdefault("balancedRows", {}).setdefault(metric, {}).update(rows)
         for slug, job in price_jobs.items():
             if closes := _result(job, f"{slug} closing prices"):
-                field = "cniCloses" if mainland[slug] in CNI_CODES else "tencentCloses"
-                records[slug][field] = closes
+                if mainland[slug] in CNI_CODES:
+                    records[slug].setdefault("cniCloses", {}).update(closes)
+                else:
+                    records[slug]["tencentCloses"] = closes
         snapshots = {}
         for slug, job in weight_jobs.items():
             if snapshot := _result(job, f"{slug} official weights"):
@@ -642,7 +655,7 @@ def _read_valuation_cache():
         for record in cached.get("records", {}).values():
             record.pop("history", None)
             record.pop("historySlot", None)
-    elif version != CACHE_VERSION and version not in (3, 4, 5):
+    elif version != CACHE_VERSION and version not in (3, 4, 5, 6):
         cached = {"records": {
             slug: {"official": entry["official"]}
             for slug, entry in cached.get("records", {}).items() if "official" in entry
@@ -664,13 +677,20 @@ def _valuation_slot(now):
 
 def _refresh_needs(cached, version, slot, slug):
     records = cached["records"]
-    refresh_all = cached.get("slot") != slot or version in (4, 5)
-    refresh_hk_all = cached.get("hkSlot") != slot or version in (4, 5)
+    refresh_all = cached.get("slot") != slot or version in (4, 5, 6)
+    refresh_hk_all = cached.get("hkSlot") != slot or version in (4, 5, 6)
     mainland = [key for key in INDICES if key not in HK_INDICES and (refresh_all or key not in records)]
     hong_kong = [key for key in HK_INDICES if refresh_hk_all or key not in records]
     detail = (slug in INDICES and INDICES[slug][0] != GOLD_ETF_CODE
               and records.get(slug, {}).get("chartHistorySlot") != slot)
-    return mainland, hong_kong, cached.get("danjuanSlot") != slot, cached.get("fallbackSlot") != slot, detail
+    has_new = any(key not in records for key in INDICES)
+    return (
+        mainland,
+        hong_kong,
+        cached.get("danjuanSlot") != slot or has_new,
+        cached.get("fallbackSlot") != slot or has_new,
+        detail,
+    )
 
 
 def load_index_valuations(slug=None):
@@ -835,9 +855,13 @@ def _apply_danjuan(entry, record, symbol, include_history):
         if not include_history:
             continue
         if rows := record.get("danjuanHistory", {}).get(metric):
+            values = _weekly_points(rows)
+            if (metric == "pe" and entry.get("peHistorySource") == "csi"
+                    and entry.get("peValues") and entry["peValues"][0][0] < values[0][0]):
+                entry["referencePe"] = {"source": "danjuan", "values": values}
+                continue
             if metric == "pe" and entry.get("peValues"):
                 entry["referencePe"] = {"source": entry["peHistorySource"], "values": entry["peValues"]}
-            values = _weekly_points(rows)
             history = _weekly_valuation_percentiles(values)
             source = "danjuan"
         elif metric == "pb" and (rows := record.get("balancedPbHistory")):

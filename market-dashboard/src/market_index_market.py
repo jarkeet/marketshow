@@ -42,7 +42,7 @@ def _nonnegative(value):
 def _eastmoney_id(slug, code):
     if slug in NATIVE_HK:
         return NATIVE_HK[slug][1]
-    market = "0" if code.startswith("399") else "2" if code.startswith(("9", "H")) else "1"
+    market = "0" if code.startswith(("399", "899")) else "2" if code.startswith(("9", "H")) else "1"
     return f"{market}.{code}"
 
 
@@ -76,8 +76,8 @@ def _tencent_quotes(now):
         if slug in NATIVE_HK:
             identifier = NATIVE_HK[slug][0]
             symbols[identifier] = (slug, identifier.removeprefix("r_hk"))
-        elif slug not in HK_INDICES and (code in CNI_CODES or code == GOLD_ETF_CODE or code.startswith(("000", "399"))):
-            market = "sz" if code in CNI_CODES or code.startswith("399") else "sh"
+        elif slug not in HK_INDICES and (code in CNI_CODES or code == GOLD_ETF_CODE or code.startswith(("000", "399", "899"))):
+            market = "bj" if code.startswith("899") else "sz" if code in CNI_CODES or code.startswith("399") else "sh"
             identifier = market + code
             symbols[identifier] = (slug, code)
     response = requests.get(TENCENT_URL + ",".join(symbols), timeout=6)

@@ -400,10 +400,10 @@ const metrics = [
 ];
 
 function yearsSelectHtml(defaultVal = "5") {
-  const opts = [];
-  for (let y = 1; y <= 10; y++) {
-    opts.push(`<option value="${y}"${String(defaultVal) === String(y) ? " selected" : ""}>近 ${y} 年</option>`);
-  }
+  const choices = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20];
+  const opts = choices.map(y =>
+    `<option value="${y}"${String(defaultVal) === String(y) ? " selected" : ""}>近 ${y} 年</option>`
+  );
   opts.push(`<option value="all"${defaultVal === "all" ? " selected" : ""}>全部</option>`);
   return `<select class="iv-years-select" id="iv-years-select" aria-label="时间范围">${opts.join("")}</select>`;
 }

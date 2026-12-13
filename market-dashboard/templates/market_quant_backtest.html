@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>量化策略回测工作台 · MarketShow</title>
+  <link rel="stylesheet" href="/assets/market-site.css">
+  <link rel="stylesheet" href="/assets/quant-backtest.css">
+  <script src="/assets/quant-backtest.js" defer></script>
+</head>
+<body class="qb-page">
+  <!-- SITE_NAVIGATION -->
+  <main class="qb-shell" id="quant-app">
+    <header class="qb-hero">
+      <div class="qb-hero-main">
+        <div class="qb-eyebrow">ZERO LOOK-AHEAD · T+1 OPEN EXECUTION</div>
+        <h1>指数定量策略回测工作台</h1>
+        <p class="qb-subtitle">自由组合模型 A / B / C / D、微调策略参数与回测指数池，一键生成同口径多模型深度对比与鲁棒性检验报告。</p>
+        <div class="qb-calib-bar">
+          <span class="qb-pill" id="qb-calib-summary">单边成本 2.5 bps · 现金利率 0.0% · 样本外 2021-01-01 起</span>
+          <button type="button" class="qb-link-btn" id="qb-toggle-global">调整回测口径</button>
+        </div>
+      </div>
+      <a class="qb-signal-entry" href="/quant-signals/" id="qb-signal-entry">
+        <span class="qb-signal-entry-tag">
+          <span class="qb-signal-pulse" aria-hidden="true"></span>
+          DAILY SIGNALS · 每日最佳策略巡检
+        </span>
+        <strong class="qb-signal-entry-title">近期活跃信号 →</strong>
+        <span class="qb-signal-entry-sub">查看 39 只指数最佳模型持仓与近 7 日建仓/清仓/止损提醒</span>
+      </a>
+      <div class="qb-hero-actions">
+        <button type="button" class="qb-btn qb-btn-primary qb-btn-lg" id="qb-run-btn">
+          <span class="qb-run-dot" aria-hidden="true"></span>
+          <span id="qb-run-label">运行全量回测</span>
+        </button>
+        <span class="qb-status-text" id="qb-run-meta" role="status">准备就绪</span>
+      </div>
+    </header>
+
+    <section class="qb-card qb-global-panel" id="qb-global-panel" hidden>
+      <div class="qb-global-grid">
+        <label class="qb-field">
+          <span>单边交易成本 (bps，万分之一)</span>
+          <input type="number" id="qb-cost-bps" min="0" max="50" step="0.5" value="2.5">
+        </label>
+        <label class="qb-field">
+          <span>闲置现金年化利率 (%)</span>
+          <input type="number" id="qb-cash-pct" min="0" max="10" step="0.5" value="0">
+        </label>
+        <label class="qb-field">
+          <span>样本外测试起始日</span>
+          <input type="date" id="qb-oos-start" value="2021-01-01">
+        </label>
+        <label class="qb-check-field">
+          <input type="checkbox" id="qb-include-benchmark" checked>
+          <span>纳入「买入持有（基准）」对照</span>
+        </label>
+        <label class="qb-check-field">
+          <input type="checkbox" id="qb-run-sensitivity" checked>
+          <span>运行主模型参数鲁棒性扫描</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="qb-workbench" aria-label="策略与指数配置">
+      <div class="qb-card qb-panel-models">
+        <div class="qb-card-head">
+          <div>
+            <h2>1. 选择量化模型与参数</h2>
+            <p class="qb-hint">指定 1 个主回测模型，可多选对比模型并点击右上或底部按钮修改参数、阅读算法原理。</p>
+          </div>
+          <span class="qb-badge" id="qb-model-selection-badge">—</span>
+        </div>
+        <div class="qb-model-grid" id="qb-model-grid"></div>
+      </div>
+
+      <div class="qb-card qb-panel-indices">
+        <div class="qb-card-head">
+          <div>
+            <h2>2. 选择回测指数池</h2>
+            <p class="qb-hint">支持单选、多选、分组全选或一键全选全部 39 只 A 股/行业/港股指数。</p>
+          </div>
+          <span class="qb-badge qb-badge-strong" id="qb-index-count-badge">已选 0 / 39 只</span>
+        </div>
+
+        <div class="qb-index-toolbar">
+          <input type="search" class="qb-search" id="qb-index-search" placeholder="搜索指数名称或代码，如：银行、399986、科创…">
+          <div class="qb-toolbar-btns">
+            <button type="button" class="qb-btn qb-btn-ghost qb-btn-sm" id="qb-select-all">全选 39 只</button>
+            <button type="button" class="qb-btn qb-btn-ghost qb-btn-sm" id="qb-select-clear">清空</button>
+          </div>
+        </div>
+
+        <div class="qb-preset-bar" id="qb-preset-bar" aria-label="快捷组合"></div>
+        <div class="qb-group-list" id="qb-group-list"></div>
+      </div>
+    </section>
+
+    <div class="qb-error-banner" id="qb-error-banner" role="alert" hidden></div>
+
+    <section id="qb-results" hidden aria-live="polite">
+      <div class="qb-results-nav" id="qb-results-nav">
+        <div class="qb-nav-anchors">
+          <a href="#sec-overview">汇总概览</a>
+          <a href="#sec-full">全样本深度对比</a>
+          <a href="#sec-oos">样本外对照</a>
+          <a href="#sec-drilldown">逐指净值与明细</a>
+          <a href="#sec-robustness">鲁棒性验证</a>
+          <a href="#sec-matrix">横向一览表</a>
+        </div>
+        <div class="qb-export-btns">
+          <span class="qb-highlight-legend"><i class="qb-star">★</i> 同行/同列更优数据高亮</span>
+          <button type="button" class="qb-btn qb-btn-ghost qb-btn-sm" id="qb-export-md">导出 Markdown</button>
+          <button type="button" class="qb-btn qb-btn-ghost qb-btn-sm" id="qb-export-csv">导出 CSV</button>
+        </div>
+      </div>
+
+      <div id="qb-custom-param-banner" class="qb-info-banner" hidden></div>
+
+      <section id="sec-overview" class="qb-card qb-section">
+        <div class="qb-section-head">
+          <div>
+            <h2>一、回测汇总结果（默认汇总与多模型聚合指标）</h2>
+            <p class="qb-hint" id="qb-overview-sub"></p>
+          </div>
+        </div>
+        <div class="qb-kpi-grid" id="qb-kpi-grid"></div>
+        <div class="qb-table-wrap" id="qb-agg-wrap"></div>
+      </section>
+
+      <section id="sec-full" class="qb-card qb-section">
+        <div class="qb-section-head">
+          <div>
+            <h2>二、全样本深度对比表（同起点 · 同成本 · 更优指标高亮）</h2>
+            <p class="qb-hint">按单只指数分组展示买入持有与所有选中模型的累计收益、年化、最大回撤、夏普、卡玛、胜率与验收结论。</p>
+          </div>
+        </div>
+        <div class="qb-table-wrap" id="qb-full-table-wrap"></div>
+      </section>
+
+      <section id="sec-oos" class="qb-card qb-section">
+        <div class="qb-section-head">
+          <div>
+            <h2>三、样本外测试对照表</h2>
+            <p class="qb-hint" id="qb-oos-sub">检验模型在样本外周期的实战表现与抗回撤能力。</p>
+          </div>
+        </div>
+        <div class="qb-table-wrap" id="qb-oos-table-wrap"></div>
+      </section>
+
+      <section id="sec-drilldown" class="qb-card qb-section">
+        <div class="qb-section-head">
+          <div>
+            <h2>四、逐只指数净值曲线、逐年收益对照与交易明细表</h2>
+            <p class="qb-hint">切换任意已选指数，交互式查看多模型净值曲线对比、历年分年度收益高亮对照与完整开平仓链路。</p>
+          </div>
+        </div>
+        <div class="qb-drill-pills" id="qb-drill-pills"></div>
+        <div id="qb-drill-summary" class="qb-drill-summary"></div>
+        <div class="qb-chart-box" id="qb-chart-box"></div>
+        <h3 class="qb-subhead">逐年收益对照（%，当年最优策略自动高亮）</h3>
+        <div class="qb-table-wrap" id="qb-yearly-table-wrap"></div>
+        <div class="qb-trades-head">
+          <div>
+            <h3 class="qb-subhead">交易明细 / 调仓纪录</h3>
+            <p class="qb-hint" style="margin: 3px 0 0;">「中途加/减仓」列出持仓期间的补仓、加仓或止盈减仓；显示「中途无调仓」代表建仓后直接拿到清仓/止损，期间未加减仓。点击任意行可在上方图表中高亮该笔买卖区间。</p>
+          </div>
+          <div class="qb-trades-controls">
+            <div class="qb-seg-tabs" id="qb-trade-model-tabs"></div>
+            <div class="qb-seg-tabs" id="qb-trade-filter-tabs">
+              <button type="button" data-filter="all" aria-pressed="true">全部</button>
+              <button type="button" data-filter="win">盈利</button>
+              <button type="button" data-filter="loss">亏损</button>
+              <button type="button" data-filter="stop">硬止损</button>
+            </div>
+          </div>
+        </div>
+        <div class="qb-table-wrap" id="qb-trades-table-wrap"></div>
+      </section>
+
+      <section id="sec-robustness" class="qb-card qb-section">
+        <div class="qb-section-head">
+          <div>
+            <h2>五、主模型参数鲁棒性验证（拒绝过拟合）</h2>
+            <p class="qb-hint">围绕当前配置参数进行邻域参数网格扫描，验证收益是否源于策略结构优势而非单点过拟合。</p>
+          </div>
+          <div id="qb-sens-picker" class="qb-sens-picker"></div>
+        </div>
+        <div id="qb-sens-verdict" class="qb-verdict-box"></div>
+        <div class="qb-table-wrap" id="qb-sens-table-wrap"></div>
+      </section>
+
+      <section id="sec-matrix" class="qb-card qb-section">
+        <div class="qb-section-head">
+          <div>
+            <h2>六、选中指数 × 选中模型 横向一览表</h2>
+            <p class="qb-hint">全景对比每只指数在各自完整有效回测区间（全样本所有时间，跳过约 1 年信号预热期）下的「累计收益 / 最大回撤」，并自动标注最优模型。</p>
+          </div>
+          <div class="qb-matrix-controls">
+            <div class="qb-seg-tabs" id="qb-matrix-cat-tabs"></div>
+          </div>
+        </div>
+        <div class="qb-table-wrap" id="qb-matrix-table-wrap"></div>
+      </section>
+    </section>
+  </main>
+
+  <div class="qb-backdrop" id="qb-backdrop" hidden></div>
+
+  <aside class="qb-drawer" id="qb-param-drawer" role="dialog" aria-modal="true" aria-labelledby="qb-drawer-title" hidden>
+    <div class="qb-drawer-head">
+      <div>
+        <span class="qb-drawer-tag" id="qb-drawer-tag">模型参数配置</span>
+        <h2 id="qb-drawer-title">参数设置</h2>
+      </div>
+      <button type="button" class="qb-close-btn" id="qb-drawer-close" aria-label="关闭参数面板">✕</button>
+    </div>
+    <p class="qb-drawer-desc" id="qb-drawer-desc"></p>
+    <div class="qb-drawer-body" id="qb-drawer-body"></div>
+    <div class="qb-drawer-err" id="qb-drawer-err" hidden></div>
+    <div class="qb-drawer-foot">
+      <button type="button" class="qb-btn qb-btn-ghost" id="qb-drawer-reset">恢复默认参数</button>
+      <div class="qb-drawer-foot-right">
+        <button type="button" class="qb-btn qb-btn-ghost" id="qb-drawer-apply">保存参数</button>
+        <button type="button" class="qb-btn qb-btn-primary" id="qb-drawer-apply-run">保存并立即回测</button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="qb-modal" id="qb-detail-modal" role="dialog" aria-modal="true" aria-labelledby="qb-modal-title" hidden>
+    <div class="qb-modal-head">
+      <div>
+        <span class="qb-drawer-tag" id="qb-modal-tag">策略白皮书</span>
+        <h2 id="qb-modal-title">模型详细介绍</h2>
+      </div>
+      <button type="button" class="qb-close-btn" id="qb-modal-close" aria-label="关闭详情弹窗">✕</button>
+    </div>
+    <div class="qb-modal-body" id="qb-modal-body"></div>
+  </div>
+</body>
+</html>
