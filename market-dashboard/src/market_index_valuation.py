@@ -106,6 +106,7 @@ HK_INDICES = {
                "etf": "520910", "benchmark": "中证港股通互联网指数（港元）"},
 }
 HK_BALANCED_METRICS = {"hsi": ("pe", "pb"), "hstech": ("pe", "pb"), "h30533": ("pb",), "931637": ("pb",)}
+PREFER_DANJUAN_PE_SYMBOLS = {"CSIH30533"}
 WEIGHT_URL = (
     "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/file/autofile/closeweight/"
 )
@@ -857,6 +858,7 @@ def _apply_danjuan(entry, record, symbol, include_history):
         if rows := record.get("danjuanHistory", {}).get(metric):
             values = _weekly_points(rows)
             if (metric == "pe" and entry.get("peHistorySource") == "csi"
+                    and symbol not in PREFER_DANJUAN_PE_SYMBOLS
                     and entry.get("peValues") and entry["peValues"][0][0] < values[0][0]):
                 entry["referencePe"] = {"source": "danjuan", "values": values}
                 continue

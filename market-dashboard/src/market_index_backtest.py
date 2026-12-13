@@ -594,10 +594,20 @@ def _sanitize_ohlcv(frame: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _fetch_danjuan_series(symbol: str, metric: str, latest: str, cache_path: Path) -> pd.DataFrame:
+def _fetch_danjuan_series(symbol: str, metric: str, latest: str, cache_path: Path, slug: str | None = None) -> pd.DataFrame:
+    raw: dict[str, Any] = {}
     if cache_path.exists():
         raw = json.loads(cache_path.read_text(encoding="utf-8"))
-    else:
+    if slug and VALUATION_CACHE_PATH.exists():
+        try:
+            cache_payload = json.loads(VALUATION_CACHE_PATH.read_text(encoding="utf-8"))
+            rec = (cache_payload.get("records") or {}).get(slug) or {}
+            cached_rows = (rec.get("danjuanHistory") or {}).get(metric)
+            if isinstance(cached_rows, dict) and cached_rows and (not raw or max(cached_rows) > max(raw)):
+                raw = cached_rows
+        except Exception:
+            pass
+    if not raw:
         raw = _danjuan_valuation_history(symbol, metric, latest)
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache_path.write_text(json.dumps(raw, ensure_ascii=False, sort_keys=True), encoding="utf-8")
@@ -671,16 +681,42 @@ def load_index_dataset(spec: dict[str, Any], *, end_date: date | None = None) ->
         merged = pd.merge_asof(ohlcv.sort_values("date"), bal_df.sort_values("date"), on="date", direction="backward")
         merged = merged.dropna(subset=[metric]).reset_index(drop=True)
     else:
-        tc_start = int(spec.get("ohlcv_start_year") or (2020 if slug in ("kc50", "hstech") else 2016))
-        ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv"))
+        if spec.get("ohlcv_source") == "csi":
+            csi_df = _norm_dates(_fetch_csi_daily(
+                spec["code"], spec.get("csi_start", "20140101"), end_str, CACHE_DIR / f"csi_{spec['code']}.csv"
+            ))
+            ohlcv = _sanitize_ohlcv(csi_df.dropna(subset=["close"]).query("close > 0"))
+        else:
+            tc_start = int(spec.get("ohlcv_start_year") or (2020 if slug in ("kc50", "hstech") else 2016))
+            ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv"))
         dj_df = _norm_dates(_fetch_danjuan_series(
             spec["danjuan_symbol"],
             metric,
             end.isoformat(),
             CACHE_DIR / f"danjuan_{spec['danjuan_symbol']}_{metric}.json",
+            slug=slug,
         ))
-        merged = pd.merge_asof(ohlcv.sort_values("date"), dj_df.sort_values("date"), on="date", direction="backward")
-        merged = merged.dropna(subset=[metric]).reset_index(drop=True)
+        if spec.get("danjuan_implied_daily"):
+            px_ref = ohlcv[["date", "close"]].rename(columns={"date": "px_date", "close": "px_at_val"}).sort_values("px_date")
+            dj_ref = pd.merge_asof(
+                dj_df.sort_values("date").rename(columns={"date": "val_date", metric: "raw_val"}),
+                px_ref,
+                left_on="val_date",
+                right_on="px_date",
+                direction="backward",
+            ).dropna(subset=["px_at_val", "raw_val"])
+            dj_ref["implied_fund"] = dj_ref["px_at_val"] / dj_ref["raw_val"]
+            merged = pd.merge_asof(
+                ohlcv.sort_values("date"),
+                dj_ref[["val_date", "implied_fund"]].sort_values("val_date"),
+                left_on="date",
+                right_on="val_date",
+                direction="backward",
+            ).dropna(subset=["implied_fund"]).reset_index(drop=True)
+            merged[metric] = merged["close"] / merged["implied_fund"]
+        else:
+            merged = pd.merge_asof(ohlcv.sort_values("date"), dj_df.sort_values("date"), on="date", direction="backward")
+            merged = merged.dropna(subset=[metric]).reset_index(drop=True)
 
     merged = merged.rename(columns={metric: "val"})
     return merged[["date", "open", "high", "low", "close", "volume", "val"]].sort_values("date").reset_index(drop=True)
@@ -2286,7 +2322,7 @@ MODEL_A_REPORT_GROUPS: tuple[dict[str, Any], ...] = (
         "specs": [
             {"slug": "hsi", "code": "800000", "tencent": "hkHSI", "name": "恒生指数", "metric": "pe", "val_source": "danjuan", "danjuan_symbol": "HKHSI", "ohlcv_start_year": 2016, "val_label": "PE-TTM（雪球/蛋卷周频）"},
             {"slug": "hstech", "code": "800700", "tencent": "hkHSTECH", "name": "恒生科技指数", "metric": "pb", "val_source": "danjuan", "danjuan_symbol": "HKHSTECH", "ohlcv_start_year": 2020, "val_label": "PB（雪球/蛋卷周频）"},
-            {"slug": "h30533", "code": "H30533", "name": "中概互联", "metric": "pe", "val_source": "csi_only", "csi_start": "20140101", "val_label": "PE-TTM（中证官方）"},
+            {"slug": "h30533", "code": "H30533", "name": "中概互联", "metric": "pb", "val_source": "danjuan", "ohlcv_source": "csi", "csi_start": "20140101", "danjuan_symbol": "CSIH30533", "danjuan_implied_daily": True, "val_label": "PB（雪球/蛋卷周频推导日频）"},
             {"slug": "931787", "code": "931787", "name": "港股创新药", "metric": "pe", "val_source": "csi_only", "csi_start": "20210101", "val_label": "PE-TTM（中证官方）"},
         ],
         "excluded": [],

@@ -273,3 +273,17 @@ class IndexValuationTests(unittest.TestCase):
         self.assertEqual(kc_entry["peValues"][0][0], "2019-12-31")
         self.assertEqual(kc_entry["referencePe"]["source"], "csi")
         self.assertEqual(kc_entry["referencePe"]["values"][0][0], "2020-07-10")
+
+        # CSIH30533 prefers Danjuan PE-TTM as primary even when CSI PE starts earlier, moving CSI PE to referencePe.
+        h30533_entry = {
+            "peValues": [["2015-01-02", 43.48], ["2026-12-10", 17.42]],
+            "peHistory": [["2015-12-31", 69.23]],
+            "peHistorySource": "csi",
+            "start": "2015-01-02",
+        }
+        h30533_record = {"danjuanHistory": {"pe": {"2016-12-12": 43.96, "2026-12-11": 13.10}}}
+        valuation._apply_danjuan(h30533_entry, h30533_record, "CSIH30533", True)
+        self.assertEqual(h30533_entry["peHistorySource"], "danjuan")
+        self.assertEqual(h30533_entry["peValues"][0][0], "2016-12-12")
+        self.assertEqual(h30533_entry["referencePe"]["source"], "csi")
+        self.assertEqual(h30533_entry["referencePe"]["values"][0][0], "2015-01-02")

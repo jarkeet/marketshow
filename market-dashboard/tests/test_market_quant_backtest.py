@@ -149,6 +149,18 @@ class QuantBacktestServiceTests(unittest.TestCase):
             hsi_nofilter["indices"][0]["models"]["model_c"]["total_return_pct"],
         )
 
+        # H30533 switched to Xueqiu/Danjuan PB (strictly causal BVPS-derived daily) -> Model A cumulative return turns positive
+        self.assertEqual(qb.SPEC_MAP[h30533_slug]["metric"], "pb")
+        self.assertEqual(qb.SPEC_MAP[h30533_slug]["val_source"], "danjuan")
+        h30533_a_res = qb.run_custom_backtest({
+            "primary_model": "model_a",
+            "compare_models": [],
+            "selected_slugs": [h30533_slug],
+            "include_benchmark": False,
+            "run_sensitivity": False,
+        })
+        self.assertGreater(h30533_a_res["indices"][0]["models"]["model_a"]["total_return_pct"], 0.0)
+
     def test_run_custom_backtest_validation_errors(self):
         with self.assertRaises(ValueError):
             qb.run_custom_backtest({"primary_model": "model_x", "selected_slugs": ["zzbank"]})
