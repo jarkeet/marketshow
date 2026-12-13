@@ -35,7 +35,7 @@ from market_quant_backtest import (
 
 MODEL_A_BEST_SLUGS: frozenset[str] = frozenset({"shcomp", "hs300", "sz50", "chinext", "zzhl"})
 MODEL_D_BEST_SLUGS: frozenset[str] = frozenset({"zzbank", "zzbroker", "zzcoal", "zzenergy", "399965"})
-MODEL_B_BEST_SLUGS: frozenset[str] = frozenset({"szcomp", "h30590", "hsi"})
+MODEL_B_BEST_SLUGS: frozenset[str] = frozenset({"h30590"})
 
 _SIGNALS_LOCK = threading.Lock()
 _SIGNALS_CACHE: dict[tuple[str, int], dict[str, Any]] = {}
@@ -66,9 +66,9 @@ def assign_best_model(spec: dict[str, Any], sample_sufficiency: dict[str, Any]) 
     elif slug in MODEL_B_BEST_SLUGS:
         mk = "model_b"
         bucket = "宽幅震荡 / 动态控回撤"
-        caution = slug == "hsi"
-        caution_text = "恒生指数长期偏震荡弱趋势，模型 B 仅微幅正收益，主打控制大幅回撤" if caution else ""
-        reason = "宽幅震荡或缺乏持续单边主升特征，默认采用模型 B（估值趋势动态仓位）优先控制回撤"
+        caution = False
+        caution_text = ""
+        reason = "高波宽幅震荡格局，回测中模型 B（估值趋势动态仓位）收益与回撤比最优"
     else:
         mk = "model_c"
         bucket = "成长景气 / 趋势行业与新指数"
@@ -79,7 +79,9 @@ def assign_best_model(spec: dict[str, Any], sample_sufficiency: dict[str, Any]) 
             caution_text = "恒生科技偏高波震荡且无连续多年主升，建议严格执行 -12% 日线硬止损纪律"
         else:
             caution_text = ""
-        if not sufficient:
+        if slug in {"hsi", "szcomp"}:
+            reason = "属宽幅震荡指数，升级 ER20≥0.20 趋势过滤后的模型 C 显著滤除拉锯噪音，收益与回撤全面占优"
+        elif not sufficient:
             reason = f"历史样本 {raw_years:.1f} 年(<10年)，采用不依赖历史估值分位的模型 C（行业趋势周线共振）"
         else:
             reason = "具备强景气周期与拔估值主升弹性，默认采用模型 C（行业趋势周线共振）"

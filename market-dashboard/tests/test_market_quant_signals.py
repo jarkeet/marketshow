@@ -44,8 +44,11 @@ class QuantSignalsServiceTests(unittest.TestCase):
         }
         self.assertEqual(assigned_map["hs300"], "model_a")
         self.assertEqual(assigned_map["zzbank"], "model_d")
-        self.assertEqual(assigned_map["szcomp"], "model_b")
+        self.assertEqual(assigned_map["h30590"], "model_b")
+        self.assertEqual(assigned_map["szcomp"], "model_c")
+        self.assertEqual(assigned_map["hsi"], "model_c")
         self.assertEqual(assigned_map["h30533"], "model_c")
+        self.assertEqual(dist, {"model_a": 5, "model_b": 1, "model_c": 28, "model_d": 5})
         self.assertEqual(sum(dist.values()), 39)
         self.assertTrue(all(v > 0 for v in dist.values()))
 

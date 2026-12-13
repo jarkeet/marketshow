@@ -607,3 +607,37 @@ class BacktestEngineTests(unittest.TestCase):
         curve_b, eps_b = bt.run_mean_reversion(feat_b, sidx_b)
         self.assertEqual(len(eps_b), 0)
         self.assertTrue((curve_b["pos"] == 0.0).all())
+
+    def test_sector_trend_er20_filter_blocks_choppy_whipsaw(self):
+        n = 160
+        dates = pd.bdate_range("2022-01-03", periods=n)  # day 0 Mon, idx 134 Fri
+        closes = np.full(n, 95.0)
+        # 16 days (114..129) of choppy alternating whipsaws -> huge path length, low net move
+        for idx in range(114, 130):
+            closes[idx] = 96.0 if (idx % 2 == 0) else 102.0
+        # Mon..Fri (130..134) climb slightly so Friday 134 satisfies MA5 > MA20 & Close > MA20/MA60
+        closes[130:135] = [100.0, 100.5, 101.0, 101.5, 102.0]
+        # Afterwards settle back to 94.0 so no clean trend emerges later
+        closes[135:] = 94.0
+
+        df = pd.DataFrame({
+            "date": dates,
+            "open": closes,
+            "high": closes * 1.005,
+            "low": closes * 0.995,
+            "close": closes,
+            "volume": np.full(n, 1e8),
+            "val": np.full(n, 20.0),
+        })
+        feat = bt.compute_sector_trend_features(df)
+        er_valid = feat["er20"].dropna()
+        self.assertTrue(((er_valid >= 0.0) & (er_valid <= 1.0)).all())
+        self.assertLess(float(feat.loc[134, "er20"]), 0.20)
+
+        # Default min_er20=0.20 must block the low-efficiency whipsaw entry
+        _, eps_filtered = bt.run_sector_trend(feat, start_idx=122, params=bt.SectorTrendParams())
+        self.assertEqual(len(eps_filtered), 0)
+
+        # Disabling filter (min_er20=0.0) permits the Friday MA breakout entry
+        _, eps_unfiltered = bt.run_sector_trend(feat, start_idx=122, params=bt.SectorTrendParams(min_er20=0.0))
+        self.assertGreaterEqual(len(eps_unfiltered), 1)

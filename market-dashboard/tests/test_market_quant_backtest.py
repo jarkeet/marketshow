@@ -41,6 +41,10 @@ class QuantBacktestServiceTests(unittest.TestCase):
                 for f in st["formulas"]:
                     self.assertTrue(f["label"])
                     self.assertTrue(f["tex"])
+        mc_meta = next(m for m in cat["models"] if m["key"] == "model_c")
+        er_param = next(p for p in mc_meta["params_schema"] if p["key"] == "min_er20")
+        self.assertEqual(er_param["default"], 0.20)
+        self.assertIn("ER}_{20}", mc_meta["lifecycle_stages"][0]["formulas"][1]["tex"])
 
     def test_run_custom_backtest_multi_model_and_custom_params(self):
         default_res = qb.run_custom_backtest({
@@ -116,6 +120,34 @@ class QuantBacktestServiceTests(unittest.TestCase):
         ]
         self.assertEqual([ev["date"] for ev in ep24_adds], ["2020-04-20", "2020-04-27"])
         self.assertEqual([(ev["prev_pos"], ev["pos"]) for ev in ep24_adds], [(30.0, 75.0), (75.0, 96.0)])
+        ep24_entry = next(
+            ev for ev in c_item["chart"]["events"]["model_c"]
+            if ev["ep_idx"] == ep24_idx and ev["kind"] == "entry"
+        )
+        self.assertIn("ER20", ep24_entry["rule"])
+        self.assertIn("ER20", ep24_entry["metrics"])
+
+        # Customizing Model C min_er20=0.0 on HSI reverts to legacy unfiltered behavior
+        hsi_default = qb.run_custom_backtest({
+            "primary_model": "model_c",
+            "compare_models": [],
+            "selected_slugs": ["hsi"],
+            "include_benchmark": False,
+            "run_sensitivity": False,
+        })
+        hsi_nofilter = qb.run_custom_backtest({
+            "primary_model": "model_c",
+            "compare_models": [],
+            "selected_slugs": ["hsi"],
+            "include_benchmark": False,
+            "run_sensitivity": False,
+            "params": {"model_c": {"min_er20": 0.0}},
+        })
+        self.assertIn("model_c", hsi_nofilter["custom_diffs"])
+        self.assertNotEqual(
+            hsi_default["indices"][0]["models"]["model_c"]["total_return_pct"],
+            hsi_nofilter["indices"][0]["models"]["model_c"]["total_return_pct"],
+        )
 
     def test_run_custom_backtest_validation_errors(self):
         with self.assertRaises(ValueError):

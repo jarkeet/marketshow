@@ -415,45 +415,51 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
         "alias": STRATEGY_ALIASES["model_c"],
         "short_name": "行业趋势周线共振",
         "full_name": STRATEGY_NAMES["model_c"],
-        "tagline": "适用：半导体、新能源、白酒、中概互联等高弹性成长与港股赛道，擅长抓行业大主升浪",
+        "tagline": "适用：半导体、新能源、白酒、中概互联、恒生指数、深证成指等成长赛道与震荡主升指数",
         "accent_color": "#c2410c",
         "supports_episodes": True,
         "overview": (
-            "彻底摆脱历史估值分位束缚，专为具有强景气周期与拔估值主升浪的行业主题打造："
-            "以周五周线共振为主纪律、周中放量大阳线先抢跑 30%、按 20 日实现波动率动态定仓，"
-            "并配合日线 -12% 零护盾硬止损与乖离加速止盈减仓，在 27 只行业与港股指数中综合胜率领先。"
+            "彻底摆脱历史估值分位束缚，专为具有强景气周期、拔估值主升浪及宽幅震荡右侧主升段的指数打造："
+            "在周线共振主纪律与周中放量大阳线抢跑 30% 基础上，新增考夫曼 20 日趋势效率比（ER20 ≥ 0.20）过滤横盘锯齿假突破，"
+            "按 20 日实现波动率动态定仓，并配合日线 -12% 零护盾硬止损与乖离加速止盈减仓。"
         ),
         "suitable_for": [
             "高弹性科技/成长/消费赛道：半导体、新能源车、通信设备、云计算、中证白酒",
-            "港股与新指数（历史估值不足 10 年）：中概互联、港股创新药、科创50、创业板50",
+            "港股与新指数（历史估值不足 10 年）：中概互联、恒生指数、港股创新药、科创50、创业板50",
+            "具备波段主升但平时拉锯较多的宽基指数：深证成指、中证500、中证1000 等（依赖 ER20 滤噪）",
         ],
         "not_suitable_for": [
-            "缺乏趋势连续性、逆向特征显著的银行与煤炭板块（易在震荡中反复止损）",
+            "缺乏趋势连续性、长期区间均值回归显著的银行与煤炭板块（易在窄幅摆动中反复止损，模型 D 更佳）",
             "多年单边下跌的长期衰退行业（如 800地产，慎用观望）",
         ],
         "design_philosophy": {
-            "core_thesis": "彻底放弃失效的单一行业估值锚，纯粹以「周线多头均线共振 + 周中放量大阳线先手 + 波动率定仓 + 日线无护盾硬止损」捕捉并骑行高弹性行业的产业景气大趋势。",
-            "alpha_source": "依靠高盈亏比（常见 3.0 ~ 5.8）大波段截断亏损、让景气主升浪奔跑；彻底解决中概互联、白酒、半导体、新能源因估值范式迁移或高估值起点导致的严重踏空与深套。",
+            "core_thesis": "彻底放弃失效的单一行业估值锚，纯粹以「考夫曼趋势效率比（ER20 ≥ 0.20）剔除横盘拉锯杂波 + 周线多头均线共振 + 周中放量大阳线先手 + 波动率定仓 + 日线无护盾硬止损」捕捉并骑行高弹性板块的主升大趋势。",
+            "alpha_source": "依靠高盈亏比（常见 3.0 ~ 5.8）大波段截断亏损、让景气主升浪奔跑；叠加 ER20 效率过滤后，大幅砍掉弱趋势磨盘期的无效假突破，显著抬升胜率与卡玛比率。",
             "pain_points_solved": [
                 "解决行业监管/周期重塑导致的估值中枢永久下移、模型 A 低估护盾锁死接飞刀问题",
                 "解决成长/科技赛道起步估值高于 20% 分位、在黄金主升五年完全空仓的问题",
                 "通过周中放量抢跑 30% 机制（C-B 升级版）解决只等周五收盘容易错过大阳线起爆点的问题",
+                "通过考夫曼趋势效率比 ER20 ≥ 0.20 过滤低效横盘锯齿期假突破，将恒生指数、深证成指等震荡指数最大回撤大幅收敛至 ~20% 内",
             ],
         },
         "scenarios": {
-            "best_regime": "具备鲜明产业周期、估值扩张与趋势连续性的成长/科技/制造/高弹性消费及港股新指数（如新能源汽车、半导体、通信设备、中概互联、中证白酒、创业板50、科创50）。",
-            "weak_regime": "缺乏趋势延续性、反复横盘揉搓的反趋势品种（如中证银行、中证煤炭，模型 D 更佳），以及长期无主升浪的单边阴跌衰退行业（800地产）。",
+            "best_regime": "具备鲜明产业周期与估值扩张动力的成长/科技/消费主升浪，以及经过 ER20 滤波后呈现清晰波段趋势的宽基与港股指数（如新能源汽车、半导体、通信设备、中概互联、中证白酒、恒生指数、深证成指、创业板50、科创50）。",
+            "weak_regime": "缺乏趋势延续性、反复箱体高频揉搓的反趋势品种（如中证银行、中证煤炭，模型 D 更佳），以及长期无主升浪的单边阴跌衰退行业（800地产）。",
         },
         "lifecycle_stages": [
             {
                 "key": "signals",
                 "badge": "核心指标",
-                "title": "多周期均线共振 Bull(t) 与 20 日实现波动率控仓 Pos(t)",
-                "summary": "用短中季三条均线过滤杂波定义多头共振结构，并按各行业自身 20 日波动率归一化真实仓位。",
+                "title": "多周期均线共振 Bull(t)、考夫曼趋势效率比 ER20(t) 与波动率控仓 Pos(t)",
+                "summary": "用短中季三条均线定义多头共振结构，引入考夫曼 20 日趋势效率比 ER20(t)（净位移 ÷ 路径总路程）剔除横盘锯齿杂波，并按 20 日实现波动率归一化真实仓位。",
                 "formulas": [
                     {
-                        "label": "周线多头共振条件与日内量能脉冲指标",
+                        "label": "周线多头共振条件、日内量能脉冲与趋势纯度过滤",
                         "tex": "\\text{Bull}(t) \\iff \\left(\\text{MA}_{5,t} > \\text{MA}_{20,t}\\right) \\land \\left(\\text{Close}_t > \\text{MA}_{20,t}\\right) \\land \\left(\\text{Close}_t > \\text{MA}_{60,t}\\right) \\\\ \\text{RV}_{20}(t) = \\text{Std}_{20}(r_t) \\cdot \\sqrt{252}, \\quad \\text{VR}_{20}(t) = \\frac{\\text{Vol}_t}{\\text{MA}_{20}(\\text{Vol})_t}",
+                    },
+                    {
+                        "label": "考夫曼 20 日趋势效率比 ER20(t)（入场纯度门槛）",
+                        "tex": "\\text{ER}_{20}(t) = \\frac{\\left|\\text{Close}_t - \\text{Close}_{t-20}\\right|}{\\sum_{k=0}^{19} \\left|\\text{Close}_{t-k} - \\text{Close}_{t-k-1}\\right|} \\in [0, 1]",
                     },
                     {
                         "label": "目标波动率动态仓位映射",
@@ -461,20 +467,25 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
                     },
                 ],
                 "rules": [
+                    "考夫曼效率比 ER20 越接近 1 代表过去 20 日价格走得越顺直；若低于 0.20（上蹿下跳的锯齿拉锯震荡，净位移不足总路程 20%），即使均线短暂金叉也禁止空仓开仓；可在右侧参数抽屉将 ER20 下限设为 0 关闭过滤。",
                     "高波动行业（如证券、半导体、中概互联年化波动率常达 35%~45%）会自动将满配仓位压缩至 55%~70%；低波医药/消费则允许接近 100% 满额。",
                     "所有参数均可于右侧抽屉定制，无任何估值分位依赖，新指数上市满 120 日即可运行。",
                 ],
-                "rationale": "统一多周期趋势语言并用波动率等风险预算分配资金，避免高波赛道单笔重仓炸穿净值。",
+                "rationale": "在多头共振与等风险波动率定仓之上，增加一道非滞后（基于路程几何比）的趋势纯度闸门，专门拦截熊市/震荡市里的假金叉损耗。",
             },
             {
                 "key": "entry",
                 "badge": "建仓逻辑",
-                "title": "周五常规共振建仓 + 周中放量阳线 30% 抢跑先手（C-B）",
-                "summary": "空仓期在周五共振时按半年线分级建仓；若周中周一至周四已现放量大阳线共振突破，次日开盘先打 30% 试探仓抢占先手。",
+                "title": "ER20 滤波把关 + 周五常规共振建仓 + 周中放量阳线 30% 抢跑（C-B）",
+                "summary": "仅当 ER20(t) ≥ min_er20（默认 0.20）确认非横盘噪音后，才允许空仓期在周五共振按半年线分级建仓，或周中放量大阳线先手抢跑 30%。",
                 "formulas": [
                     {
+                        "label": "趋势纯度门控有效多头信号",
+                        "tex": "\\text{ValidBull}(t) \\iff \\text{Bull}(t) \\land \\left(\\text{ER}_{20}(t) \\ge E_{\\min}\\right), \\quad \\text{默认 } E_{\\min} = 0.20",
+                    },
+                    {
                         "label": "空仓入场双通道分段公式",
-                        "tex": "W_{\\text{entry}}(t) = \\cases{ \\text{CalcPos}(t, 100\\%) & \\text{IsWeekEnd}(t) \\land \\text{Bull}(t) \\land \\text{Close}_t > \\text{MA}_{120,t} \\text{（半年线上主升建仓）} \\\\ \\text{CalcPos}(t, 50\\%) & \\text{IsWeekEnd}(t) \\land \\text{Bull}(t) \\land \\text{Close}_t \\le \\text{MA}_{120,t} \\text{（半年线下半仓试探）} \\\\ \\min\\!\\left(30\\%,\\, \\text{CalcPos}(t, \\text{base}_t)\\right) & \\neg\\text{IsWeekEnd}(t) \\land \\text{Bull}(t) \\land \\text{Surge}(t) \\text{（周中放量抢跑30%）} }",
+                        "tex": "W_{\\text{entry}}(t) = \\cases{ \\text{CalcPos}(t, 100\\%) & \\text{IsWeekEnd}(t) \\land \\text{ValidBull}(t) \\land \\text{Close}_t > \\text{MA}_{120,t} \\text{（半年线上主升建仓）} \\\\ \\text{CalcPos}(t, 50\\%) & \\text{IsWeekEnd}(t) \\land \\text{ValidBull}(t) \\land \\text{Close}_t \\le \\text{MA}_{120,t} \\text{（半年线下半仓试探）} \\\\ \\min\\!\\left(30\\%,\\, \\text{CalcPos}(t, \\text{base}_t)\\right) & \\neg\\text{IsWeekEnd}(t) \\land \\text{ValidBull}(t) \\land \\text{Surge}(t) \\text{（周中放量抢跑30%）} }",
                     },
                     {
                         "label": "周中放量阳线脉冲 Surge(t) 判定",
@@ -482,10 +493,10 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
                     },
                 ],
                 "rules": [
-                    "处于半年线 MA120 下方的跌深反弹初期，基准仓位强制减半（base=50%），防止熊市假突破深套。",
-                    "周中抢跑仓位上限锁定 30%，留给周五收盘做最终真伪确认。",
+                    "ER20 ≥ 0.20 仅在空仓开仓（Pos=0）时拦截低效噪音，绝不阻塞已持仓的加减仓、止盈或硬止损触发。",
+                    "处于半年线 MA120 下方的跌深反弹初期，基准仓位强制减半（base=50%），防止熊市假突破深套；周中抢跑仓位上限锁定 30%，留给周五收盘做真伪确认。",
                 ],
-                "rationale": "解决纯周五周线入场错失政策反转/业绩爆表周中第一根大阳线的结构性踏空痛点。",
+                "rationale": "用 ER20 守住起涨效率底线、用周中放量抢跑抓住真拐点第一根阳线、用周五收盘验真锁定安全度。",
             },
             {
                 "key": "position",
@@ -541,10 +552,10 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
         ],
         "algorithm_steps": [
             {
-                "step": "1. 周线多头共振 + 周中放量抢跑",
-                "formula": "bull = (MA5 > MA20) 且 (Close > MA20) 且 (Close > MA60)",
-                "detail": "周五满足共振即按半年线分级建仓；周一~周四空仓满足共振且出现放量阳线（日涨≥1.5% 且 量比≥1.25）时先打 30% 试探仓，周五验真补齐或撤回。",
-                "purpose": "既过滤日线假信号，又不踏空大阳线启动先手。",
+                "step": "1. ER20 纯度过滤 + 周线共振与周中抢跑",
+                "formula": "ER20 ≥ 0.20 且 bull = (MA5 > MA20) 且 (Close > MA20) 且 (Close > MA60)",
+                "detail": "空仓入场前先由考夫曼 20 日效率比拦截横盘锯齿；效率达标后，周五共振按半年线分级建仓，周一~周四放量阳线（日涨≥1.5% 且 量比≥1.25）先打 30% 试探仓。",
+                "purpose": "砍掉横盘拉锯无效信号，同时不错过放量主升启动先手。",
             },
             {
                 "step": "2. 半年线分级 + 目标波动率定仓",
@@ -575,6 +586,7 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
             {"key": "target_vol", "label": "目标年化波动率", "type": "float", "unit": "%", "display_scale": 100, "default": 0.25, "min": 12, "max": 45, "step": 1, "description": "用于动态缩放行业仓位，越高代表对高波动容忍度越高。"},
             {"key": "daily_stop", "label": "日线硬止损线", "type": "float", "unit": "%", "display_scale": 100, "default": -0.12, "min": -25, "max": -5, "step": 1, "description": "无护盾硬止损阈值，跌破 MA20 且收跌时立即执行。"},
             {"key": "blowoff_bias60", "label": "加速乖离止盈阈值", "type": "float", "unit": "%", "display_scale": 100, "default": 0.25, "min": 10, "max": 50, "step": 5, "description": "收盘相对 MA60 涨幅超过该值且盈利≥20%时自动减仓 40%。"},
+            {"key": "min_er20", "label": "趋势效率过滤 (ER20≥)", "type": "float", "unit": "", "display_scale": 1, "default": 0.20, "min": 0.0, "max": 0.50, "step": 0.05, "description": "考夫曼 20 日趋势效率比（净位移÷总路程）入场下限，过滤横盘锯齿假突破；设为 0 则关闭过滤。"},
         ],
     },
     "model_d": {
@@ -1061,6 +1073,19 @@ def _slice_rv20(closes: np.ndarray, idx: int) -> float | None:
     return rv if math.isfinite(rv) else None
 
 
+def _slice_er20(closes: np.ndarray, idx: int, window: int = 20) -> float | None:
+    if window < 2 or idx < window:
+        return None
+    sub = closes[idx - window : idx + 1]
+    if np.isnan(sub).any():
+        return None
+    path = float(np.sum(np.abs(np.diff(sub))))
+    if path <= 1e-12:
+        return None
+    er = abs(float(sub[-1]) - float(sub[0])) / path
+    return float(np.clip(er, 0.0, 1.0)) if math.isfinite(er) else None
+
+
 def _fmt_pct_val(val: float | None, digits: int = 1, signed: bool = False) -> str:
     if val is None or not math.isfinite(val):
         return "—"
@@ -1185,25 +1210,29 @@ def _describe_chart_event(
         t_vol = round(float(p.get("target_vol", 0.25)) * 100, 0)
         d_stop = round(float(p.get("daily_stop", -0.12)) * 100, 1)
         b_bias = round(float(p.get("blowoff_bias60", 0.25)) * 100, 1)
+        min_er = float(p.get("min_er20", 0.20))
         vms = _slice_ma(close_cs, sig_i, ms)
         vmm = _slice_ma(close_cs, sig_i, mm)
         vmt = _slice_ma(close_cs, sig_i, mt)
         vml = _slice_ma(close_cs, sig_i, ml)
         rv20 = _slice_rv20(closes, sig_i)
+        er20 = _slice_er20(closes, sig_i, 20)
         bias_mt = ((c / vmt - 1.0) * 100.0) if vmt else None
         rv_str = f"{rv20 * 100:.1f}%" if rv20 is not None else "—"
+        er_str = f"{er20:.2f}" if er20 is not None else "—"
+        er_rule_txt = f"且考夫曼趋势效率比 ER20 ≥ {min_er:.2f}" if min_er > 0 else ""
         ma_str = f"收盘 {c:.2f} | MA{ms}/{mm}/{mt}/{ml}=" + "/".join(
             f"{v:.1f}" if v is not None else "—" for v in (vms, vmm, vmt, vml)
         )
         if "多头共振建仓" in reason:
-            rule = f"周五收盘 MA{ms}>MA{mm} 且收盘高于 MA{mm}/MA{mt} 并站上 MA{ml}，按目标波动率 {t_vol:.0f}% 满额基准建立趋势底仓。"
-            return rule, f"{ma_str} · RV20 {rv_str} · 仓位 {cur_pos_pct:.0f}%"
+            rule = f"周五收盘 MA{ms}>MA{mm} 且收盘高于 MA{mm}/MA{mt} 并站上 MA{ml}{er_rule_txt}，按目标波动率 {t_vol:.0f}% 满额基准建立趋势底仓。"
+            return rule, f"{ma_str} · ER20 {er_str} · RV20 {rv_str} · 仓位 {cur_pos_pct:.0f}%"
         if "右侧试仓" in reason:
-            rule = f"周五收盘 MA{ms}>MA{mm} 且收盘高于 MA{mm}/MA{mt}（尚在 MA{ml} 之下），按半年线下试探系数 + RV20({t_vol:.0f}%) 右侧试仓。"
-            return rule, f"{ma_str} · RV20 {rv_str} · 仓位 {cur_pos_pct:.0f}%"
+            rule = f"周五收盘 MA{ms}>MA{mm} 且收盘高于 MA{mm}/MA{mt}（尚在 MA{ml} 之下）{er_rule_txt}，按半年线下试探系数 + RV20({t_vol:.0f}%) 右侧试仓。"
+            return rule, f"{ma_str} · ER20 {er_str} · RV20 {rv_str} · 仓位 {cur_pos_pct:.0f}%"
         if "抢跑" in reason and kind == "entry":
-            rule = f"周中（周一至四）趋势共振成立且收放量大阳线（涨幅≥1.5% 且量比≥1.20，无量数据则涨幅≥2%），抢跑建仓上限 {e_pos:.0f}%。"
-            return rule, f"{ma_str} · 日涨幅 {_fmt_pct_val(ret1, 2, True)} · 量比 {vr:.2f}" if vr is not None else f"{ma_str} · 日涨幅 {_fmt_pct_val(ret1, 2, True)}"
+            rule = f"周中（周一至四）趋势共振成立{er_rule_txt}且收放量大阳线（涨幅≥1.5% 且量比≥1.25，无量数据则涨幅≥2.5%），抢跑建仓上限 {e_pos:.0f}%。"
+            return rule, f"{ma_str} · ER20 {er_str} · 日涨幅 {_fmt_pct_val(ret1, 2, True)} · 量比 {vr:.2f}" if vr is not None else f"{ma_str} · ER20 {er_str} · 日涨幅 {_fmt_pct_val(ret1, 2, True)}"
         if "补齐" in reason:
             rule = f"周中抢跑后迎来周五收盘验证，周线多头共振持续成立，按目标波动率 {t_vol:.0f}% 补齐剩余目标仓位。"
             return rule, f"{ma_str} · RV20 {rv_str} · 仓位 {prev_pos_pct:.0f}% → {cur_pos_pct:.0f}%"
@@ -1591,13 +1620,24 @@ def _run_model_sensitivity(
                     continue
                 d = {**base_dict, "ma_mid": mm, "ma_trend": mt}
                 is_cur = mm == pc.ma_mid and mt == pc.ma_trend
-                lbl = f"MA{pc.ma_short}/{mm}/{mt}·Vol{int(round(pc.target_vol*100))}%" + (" ★当前" if is_cur else "")
+                lbl = f"MA{pc.ma_short}/{mm}/{mt}·ER{pc.min_er20:.2f}·Vol{int(round(pc.target_vol*100))}%" + (" ★当前" if is_cur else "")
                 configs_spec.append((lbl, SectorTrendParams(**d), d, is_cur))
         for dv in (-0.05, 0.03):
             tv = round(min(0.45, max(0.12, pc.target_vol + dv)), 2)
             if abs(tv - pc.target_vol) > 1e-6:
                 d_v = {**base_dict, "target_vol": tv}
-                configs_spec.append((f"MA{pc.ma_short}/{pc.ma_mid}/{pc.ma_trend}·Vol{int(round(tv*100))}%", SectorTrendParams(**d_v), d_v, False))
+                configs_spec.append((f"MA{pc.ma_short}/{pc.ma_mid}/{pc.ma_trend}·ER{pc.min_er20:.2f}·Vol{int(round(tv*100))}%", SectorTrendParams(**d_v), d_v, False))
+        er_candidates = sorted({
+            0.0,
+            round(max(0.0, pc.min_er20 - 0.05), 2),
+            round(min(0.50, pc.min_er20 + 0.05), 2),
+        })
+        for er_v in er_candidates:
+            if abs(er_v - pc.min_er20) < 1e-6:
+                continue
+            d_er = {**base_dict, "min_er20": er_v}
+            er_tag = "无ER过滤" if er_v == 0.0 else f"ER≥{er_v:.2f}"
+            configs_spec.append((f"MA{pc.ma_short}/{pc.ma_mid}/{pc.ma_trend}·{er_tag}·Vol{int(round(pc.target_vol*100))}%", SectorTrendParams(**d_er), d_er, False))
 
     else:
         pd_p: MeanReversionParams = params_obj

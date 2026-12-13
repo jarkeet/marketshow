@@ -58,7 +58,7 @@ STRATEGY_NAMES = {
     "benchmark": "买入持有（基准）",
     "model_a": "深值金字塔狙击（低估≤20%·MA30·7年护盾）",
     "model_b": "估值趋势动态仓位（15%~80%·底仓35%）",
-    "model_c": "行业趋势周线共振（MA5/20/60·周中放量抢跑30%·目标波动25%·-12%硬止损）",
+    "model_c": "行业趋势周线共振（MA5/20/60·ER20≥0.20·周中放量抢跑30%·目标波动25%·-12%硬止损）",
     "model_d": "季线逆向均值回归（Z60 -1.0/+1.5·低估≤35%留尾MA20·Vol25%·-18%硬止损）",
 }
 STRATEGY_ALIASES = {
@@ -134,7 +134,7 @@ THREE_MODEL_ROUTING_RULES: list[dict[str, str]] = [
     {
         "model_key": "model_c",
         "alias": "模型 C",
-        "label": "行业趋势周线共振（MA5/20/60·周中放量抢跑30%·目标波动25%·-12%硬止损）",
+        "label": "行业趋势周线共振（MA5/20/60·ER20≥0.20·周中放量抢跑30%·目标波动25%·-12%硬止损）",
         "rule": "其余全部成长/科技/消费/制造/港股行业、弹性宽基及历史不足 10 年的新指数（对长衰退行业如 800地产 附加慎用警示）",
     },
 ]
@@ -352,6 +352,8 @@ class SectorTrendParams:
     early_vr_min: float = 1.25
     early_ret_no_vol: float = 0.025
     early_confirm_min_add: float = 0.05
+    er_window: int = 20
+    min_er20: float = 0.20
 
 
 @dataclass(frozen=True)
@@ -767,6 +769,10 @@ def compute_sector_trend_features(
     vol = out["volume"].astype(float)
     vol_ma20 = vol.rolling(20).mean().replace(0.0, np.nan)
     out["vr20"] = vol / vol_ma20
+    er_w = max(2, int(params.er_window))
+    net_move = (close - close.shift(er_w)).abs()
+    path_len = close.diff().abs().rolling(er_w).sum().replace(0.0, np.nan)
+    out["er20"] = (net_move / path_len).clip(0.0, 1.0)
     return out
 
 
@@ -1200,7 +1206,7 @@ def run_sector_trend(
     cost_rate: float = ONE_WAY_COST_RATE,
     cash_rate: float = CASH_ANNUAL_YIELD,
 ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
-    """Run Model C 「行业趋势周线共振（MA5/20/60·周中放量抢跑30%·目标波动25%·-12%硬止损）」."""
+    """Run Model C 「行业趋势周线共振（MA5/20/60·ER20≥0.20·周中放量抢跑30%·目标波动25%·-12%硬止损）」."""
     cash_daily = (1.0 + cash_rate) ** (1.0 / TRADING_DAYS_PER_YEAR) - 1.0
     n = len(feat)
     dates = feat["date"].to_numpy()
@@ -1212,6 +1218,7 @@ def run_sector_trend(
     ma_long = feat["ma_long"].to_numpy(dtype=float)
     rv20 = feat["rv20"].to_numpy(dtype=float)
     vr20 = feat["vr20"].to_numpy(dtype=float) if "vr20" in feat.columns else np.full(n, np.nan)
+    er20 = feat["er20"].to_numpy(dtype=float) if "er20" in feat.columns else np.full(n, np.nan)
     has_vol = bool("volume" in feat.columns and feat["volume"].nunique() > 10)
 
     ts = pd.to_datetime(dates)
@@ -1268,8 +1275,10 @@ def run_sector_trend(
                 trimmed = True
                 return round(pos * params.blowoff_keep_ratio, 2), "加速乖离止盈减仓"
 
-        # Entry: Friday close regular entry OR mid-week volume-surge 30% early entry
+        # Entry: Friday close regular entry OR mid-week volume-surge 30% early entry (gated by ER20 filter)
         if pos == 0.0:
+            if params.min_er20 > 0.0 and (np.isnan(er20[t]) or er20[t] < params.min_er20):
+                return None, ""
             if is_wk_end[t]:
                 if bull:
                     base = 1.0 if c > ma_long[t] else params.below_long_mult
