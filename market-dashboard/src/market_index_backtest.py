@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import json
 import math
 from pathlib import Path
@@ -371,19 +371,53 @@ class MeanReversionParams:
     ma_trail: int = 20
 
 
-def _fetch_csi_daily(code: str, start_date: str, end_date: str, cache_path: Path) -> pd.DataFrame:
-    if cache_path.exists():
-        frame = pd.read_csv(cache_path, parse_dates=["date"])
-        if not frame.empty:
-            return frame
-    resp = requests.get(
-        CSI_URL,
-        params={"indexCode": code, "startDate": start_date, "endDate": end_date},
-        headers={"User-Agent": USER_AGENT},
-        timeout=20,
-    )
-    resp.raise_for_status()
-    rows = resp.json().get("data") or []
+def _expected_close_date(now: datetime | None = None) -> tuple[date, datetime]:
+    """Return latest expected market-close trading date and its 17:00 CST boundary."""
+    cur = now or datetime.now(MARKET_TZ)
+    if cur.tzinfo is None:
+        cur = cur.replace(tzinfo=MARKET_TZ)
+    else:
+        cur = cur.astimezone(MARKET_TZ)
+    d = cur.date()
+    if cur.weekday() < 5 and cur.hour >= 17:
+        expected = d
+    else:
+        expected = d - timedelta(days=1)
+        while expected.weekday() >= 5:
+            expected -= timedelta(days=1)
+    boundary = datetime(expected.year, expected.month, expected.day, 17, 0, tzinfo=MARKET_TZ)
+    return expected, boundary
+
+
+def current_backtest_data_slot(now: datetime | None = None) -> str:
+    """Slot key rolling over after 17:00 CST on each weekday close."""
+    expected, _ = _expected_close_date(now)
+    return f"{expected.isoformat()}-postclose"
+
+
+def _is_disk_cache_stale(
+    cache_path: Path,
+    latest_cached: date | None,
+    *,
+    force_refresh: bool = False,
+    now: datetime | None = None,
+) -> bool:
+    if force_refresh:
+        return True
+    if latest_cached is None or not cache_path.exists():
+        return True
+    expected, boundary = _expected_close_date(now)
+    if latest_cached >= expected:
+        return False
+    try:
+        if cache_path.stat().st_mtime >= boundary.timestamp():
+            return False
+    except OSError:
+        return True
+    return True
+
+
+def _parse_csi_rows(rows: list[dict[str, Any]]) -> pd.DataFrame:
     records = []
     for row in rows:
         records.append({
@@ -395,68 +429,144 @@ def _fetch_csi_daily(code: str, start_date: str, end_date: str, cache_path: Path
             "volume": (float(row["tradingVol"]) / 100.0) if row.get("tradingVol") is not None else np.nan,
             "pe": row.get("peg"),
         })
-    frame = pd.DataFrame(records)
+    frame = pd.DataFrame(records, columns=["date", "open", "high", "low", "close", "volume", "pe"])
     frame["date"] = pd.to_datetime(frame["date"], format="%Y%m%d", errors="coerce")
     frame = frame[~(frame["date"].dt.month.eq(1) & frame["date"].dt.day.eq(1))]
     for col in ("open", "high", "low", "close", "volume", "pe"):
         frame[col] = pd.to_numeric(frame[col], errors="coerce")
-    frame = (
+    return (
         frame.dropna(subset=["date", "close"])
         .query("close > 0")
         .sort_values("date")
         .drop_duplicates("date", keep="last")
         .reset_index(drop=True)
     )
+
+
+def _fetch_csi_daily(code: str, start_date: str, end_date: str, cache_path: Path, *, force_refresh: bool = False) -> pd.DataFrame:
+    cached: pd.DataFrame | None = None
+    if cache_path.exists():
+        loaded = pd.read_csv(cache_path, parse_dates=["date"])
+        if not loaded.empty:
+            cached = loaded
+            latest_d = pd.Timestamp(cached["date"].max()).date()
+            if not _is_disk_cache_stale(cache_path, latest_d, force_refresh=force_refresh):
+                return cached
+    req_start = (
+        (pd.Timestamp(cached["date"].max()).date() - timedelta(days=7)).strftime("%Y%m%d")
+        if cached is not None
+        else start_date
+    )
+    try:
+        resp = requests.get(
+            CSI_URL,
+            params={"indexCode": code, "startDate": req_start, "endDate": end_date},
+            headers={"User-Agent": USER_AGENT},
+            timeout=10 if cached is not None else 20,
+        )
+        resp.raise_for_status()
+        fresh = _parse_csi_rows(resp.json().get("data") or [])
+    except Exception:
+        if cached is not None:
+            return cached
+        raise
+    if cached is not None:
+        if fresh.empty:
+            cache_path.touch()
+            return cached
+        frame = (
+            pd.concat([cached, fresh], ignore_index=True)
+            .dropna(subset=["date", "close"])
+            .query("close > 0")
+            .sort_values("date")
+            .drop_duplicates("date", keep="last")
+            .reset_index(drop=True)
+        )
+    else:
+        frame = fresh
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     frame.to_csv(cache_path, index=False, date_format="%Y-%m-%d")
     return frame
 
 
-def _fetch_tencent_ohlcv(secid: str, start_year: int, end_year: int, cache_path: Path) -> pd.DataFrame:
+def _fetch_tencent_ohlcv(secid: str, start_year: int, end_year: int, cache_path: Path, *, force_refresh: bool = False) -> pd.DataFrame:
+    cached: pd.DataFrame | None = None
     if cache_path.exists():
-        frame = pd.read_csv(cache_path, parse_dates=["date"])
-        if not frame.empty:
-            return frame
-    rows = []
-    session = requests.Session()
-    session.headers.update({"User-Agent": USER_AGENT})
+        loaded = pd.read_csv(cache_path, parse_dates=["date"])
+        if not loaded.empty:
+            cached = loaded
+            latest_d = pd.Timestamp(cached["date"].max()).date()
+            if not _is_disk_cache_stale(cache_path, latest_d, force_refresh=force_refresh):
+                return cached
+
     url = TENCENT_HK_KLINE_URL if secid.startswith("hk") else TENCENT_KLINE_URL
     adj = "qfq" if secid.startswith("hk") else "none"
-    for year in range(start_year, end_year + 1, 2):
-        seg_start = f"{year}-01-01"
-        seg_end = f"{min(year + 1, end_year)}-12-31"
-        payload = None
-        for attempt in range(4):
-            try:
-                resp = session.get(
-                    url,
-                    params={"param": f"{secid},day,{seg_start},{seg_end},640,{adj}"},
-                    timeout=15,
-                )
-                resp.raise_for_status()
-                payload = resp.json()
-                break
-            except Exception:
-                if attempt == 3:
-                    raise
-                time.sleep(0.5 * (attempt + 1))
-        node = (payload.get("data") or {}).get(secid) or {}
-        bars = node.get("day") or node.get("qfqday") or []
-        for bar in bars:
-            if len(bar) >= 6:
-                rows.append(bar[:6])
-        time.sleep(0.1)
-    frame = pd.DataFrame(rows, columns=["date", "open", "close", "high", "low", "volume"])
-    frame["date"] = pd.to_datetime(frame["date"], errors="coerce").dt.normalize()
+    rows: list[list[Any]] = []
+    try:
+        session = requests.Session()
+        session.headers.update({"User-Agent": USER_AGENT})
+        if cached is not None:
+            latest_d = pd.Timestamp(cached["date"].max()).date()
+            seg_start = (latest_d - timedelta(days=10)).isoformat()
+            seg_end = min(date(end_year, 12, 31), datetime.now(MARKET_TZ).date()).isoformat()
+            resp = session.get(
+                url,
+                params={"param": f"{secid},day,{seg_start},{seg_end},40,{adj}"},
+                timeout=10,
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+            node = (payload.get("data") or {}).get(secid) or {}
+            for bar in (node.get("day") or node.get("qfqday") or []):
+                if len(bar) >= 6:
+                    rows.append(bar[:6])
+        else:
+            for year in range(start_year, end_year + 1, 2):
+                seg_start = f"{year}-01-01"
+                seg_end = f"{min(year + 1, end_year)}-12-31"
+                payload = None
+                for attempt in range(4):
+                    try:
+                        resp = session.get(
+                            url,
+                            params={"param": f"{secid},day,{seg_start},{seg_end},640,{adj}"},
+                            timeout=15,
+                        )
+                        resp.raise_for_status()
+                        payload = resp.json()
+                        break
+                    except Exception:
+                        if attempt == 3:
+                            raise
+                        time.sleep(0.5 * (attempt + 1))
+                node = (payload.get("data") or {}).get(secid) or {}
+                for bar in (node.get("day") or node.get("qfqday") or []):
+                    if len(bar) >= 6:
+                        rows.append(bar[:6])
+                time.sleep(0.1)
+    except Exception:
+        if cached is not None:
+            return cached
+        raise
+
+    fresh = pd.DataFrame(rows, columns=["date", "open", "close", "high", "low", "volume"])
+    fresh["date"] = pd.to_datetime(fresh["date"], errors="coerce").dt.normalize()
     for col in ("open", "close", "high", "low", "volume"):
-        frame[col] = pd.to_numeric(frame[col], errors="coerce")
-    frame = (
-        frame.dropna(subset=["date", "open", "close", "high", "low"])
-        .query("open > 0 and close > 0")
-        .sort_values("date")
-        .drop_duplicates("date", keep="last")
-        .reset_index(drop=True)
-    )
+        fresh[col] = pd.to_numeric(fresh[col], errors="coerce")
+    fresh = fresh.dropna(subset=["date", "open", "close", "high", "low"]).query("open > 0 and close > 0")
+
+    if cached is not None:
+        if fresh.empty:
+            cache_path.touch()
+            return cached
+        frame = (
+            pd.concat([cached, fresh], ignore_index=True)
+            .sort_values("date")
+            .drop_duplicates("date", keep="last")
+            .reset_index(drop=True)
+        )
+    else:
+        frame = fresh.sort_values("date").drop_duplicates("date", keep="last").reset_index(drop=True)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     frame.to_csv(cache_path, index=False, date_format="%Y-%m-%d")
     return frame
@@ -467,68 +577,100 @@ def _cni_ms_to_date(ms: int | float) -> str:
     return pd.Timestamp(ms, unit="ms", tz="UTC").tz_convert(MARKET_TZ).strftime("%Y-%m-%d")
 
 
-def _fetch_cni_ohlcv(code: str, start_date: str, end_date: str, cache_path: Path) -> pd.DataFrame:
+def _fetch_cni_ohlcv(code: str, start_date: str, end_date: str, cache_path: Path, *, force_refresh: bool = False) -> pd.DataFrame:
+    cached: pd.DataFrame | None = None
     if cache_path.exists():
-        frame = pd.read_csv(cache_path, parse_dates=["date"])
-        if not frame.empty:
-            return frame
-    start_dt = date.fromisoformat(start_date[:10])
+        loaded = pd.read_csv(cache_path, parse_dates=["date"])
+        if not loaded.empty:
+            cached = loaded
+            latest_d = pd.Timestamp(cached["date"].max()).date()
+            if not _is_disk_cache_stale(cache_path, latest_d, force_refresh=force_refresh):
+                return cached
+
+    start_dt = (
+        pd.Timestamp(cached["date"].max()).date() - timedelta(days=7)
+        if cached is not None
+        else date.fromisoformat(start_date[:10])
+    )
     end_dt = date.fromisoformat(end_date[:10])
     records = []
-    cur = start_dt
-    while cur <= end_dt:
-        seg_end = min(end_dt, date(min(cur.year + 4, 2099), 12, 31))
-        resp = requests.get(
-            CNI_DAILY_URL,
-            params={"indexCode": code, "startDate": cur.isoformat(), "endDate": seg_end.isoformat()},
-            headers={"User-Agent": USER_AGENT},
-            timeout=20,
-        )
-        resp.raise_for_status()
-        rows = ((resp.json().get("data") or {}).get("data")) or []
-        for row in rows:
-            if len(row) < 10:
-                continue
-            records.append({
-                "date": _cni_ms_to_date(row[0]),
-                "open": row[3],
-                "close": row[1],
-                "high": row[2],
-                "low": row[4],
-                "volume": row[9],
-            })
-        cur = date(seg_end.year + 1, 1, 1)
-    frame = pd.DataFrame(records, columns=["date", "open", "close", "high", "low", "volume"])
-    frame["date"] = pd.to_datetime(frame["date"], errors="coerce").dt.normalize()
+    try:
+        cur = start_dt
+        while cur <= end_dt:
+            seg_end = min(end_dt, date(min(cur.year + 4, 2099), 12, 31))
+            resp = requests.get(
+                CNI_DAILY_URL,
+                params={"indexCode": code, "startDate": cur.isoformat(), "endDate": seg_end.isoformat()},
+                headers={"User-Agent": USER_AGENT},
+                timeout=10 if cached is not None else 20,
+            )
+            resp.raise_for_status()
+            rows = ((resp.json().get("data") or {}).get("data")) or []
+            for row in rows:
+                if len(row) < 10:
+                    continue
+                records.append({
+                    "date": _cni_ms_to_date(row[0]),
+                    "open": row[3],
+                    "close": row[1],
+                    "high": row[2],
+                    "low": row[4],
+                    "volume": row[9],
+                })
+            cur = date(seg_end.year + 1, 1, 1)
+    except Exception:
+        if cached is not None:
+            return cached
+        raise
+
+    fresh = pd.DataFrame(records, columns=["date", "open", "close", "high", "low", "volume"])
+    fresh["date"] = pd.to_datetime(fresh["date"], errors="coerce").dt.normalize()
     for col in ("open", "close", "high", "low", "volume"):
-        frame[col] = pd.to_numeric(frame[col], errors="coerce")
-    frame = (
-        frame.dropna(subset=["date", "open", "close", "high", "low"])
-        .query("open > 0 and close > 0")
-        .sort_values("date")
-        .drop_duplicates("date", keep="last")
-        .reset_index(drop=True)
-    )
+        fresh[col] = pd.to_numeric(fresh[col], errors="coerce")
+    fresh = fresh.dropna(subset=["date", "open", "close", "high", "low"]).query("open > 0 and close > 0")
+
+    if cached is not None:
+        if fresh.empty:
+            cache_path.touch()
+            return cached
+        frame = (
+            pd.concat([cached, fresh], ignore_index=True)
+            .sort_values("date")
+            .drop_duplicates("date", keep="last")
+            .reset_index(drop=True)
+        )
+    else:
+        frame = fresh.sort_values("date").drop_duplicates("date", keep="last").reset_index(drop=True)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     frame.to_csv(cache_path, index=False, date_format="%Y-%m-%d")
     return frame
 
 
-def _fetch_jiucai_history(jiucai_code: str, metric: str, cache_path: Path) -> pd.DataFrame:
+def _fetch_jiucai_history(jiucai_code: str, metric: str, cache_path: Path, *, force_refresh: bool = False) -> pd.DataFrame:
+    raw: dict[str, Any] = {}
     if cache_path.exists():
         raw = json.loads(cache_path.read_text(encoding="utf-8"))
-    else:
-        resp = requests.get(
-            JIUCAI_HISTORY_URL,
-            params={"code": jiucai_code, "metric": metric},
-            headers={"User-Agent": USER_AGENT},
-            timeout=20,
-        )
-        resp.raise_for_status()
-        series = resp.json().get("series") or []
-        raw = {str(item["date"])[:10]: float(item["value"]) for item in series if item.get("date") and item.get("value") and float(item["value"]) > 0}
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_text(json.dumps(raw, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    latest_d = date.fromisoformat(max(raw)[:10]) if raw else None
+    if _is_disk_cache_stale(cache_path, latest_d, force_refresh=force_refresh):
+        try:
+            resp = requests.get(
+                JIUCAI_HISTORY_URL,
+                params={"code": jiucai_code, "metric": metric},
+                headers={"User-Agent": USER_AGENT},
+                timeout=10 if raw else 20,
+            )
+            resp.raise_for_status()
+            series = resp.json().get("series") or []
+            fresh = {str(item["date"])[:10]: float(item["value"]) for item in series if item.get("date") and item.get("value") and float(item["value"]) > 0}
+            if fresh:
+                raw = {**raw, **fresh}
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text(json.dumps(raw, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+            elif cache_path.exists():
+                cache_path.touch()
+        except Exception:
+            if not raw:
+                raise
     frame = pd.DataFrame(sorted(raw.items()), columns=["date", metric])
     frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
     frame[metric] = pd.to_numeric(frame[metric], errors="coerce")
@@ -548,7 +690,7 @@ def _load_custom_val_override(slug: str) -> pd.DataFrame | None:
     return df[["date", "val"]].dropna().query("val > 0").sort_values("date").drop_duplicates("date", keep="last").reset_index(drop=True)
 
 
-def _fetch_balanced_series(slug: str, code: str, metric: str, cache_path: Path) -> pd.DataFrame:
+def _fetch_balanced_series(slug: str, code: str, metric: str, cache_path: Path, *, force_refresh: bool = False) -> pd.DataFrame:
     raw: dict[str, Any] = {}
     if VALUATION_CACHE_PATH.exists():
         try:
@@ -556,27 +698,38 @@ def _fetch_balanced_series(slug: str, code: str, metric: str, cache_path: Path) 
             rec = (cache_payload.get("records") or {}).get(slug) or {}
             cached_rows = (rec.get("balancedRows") or {}).get(metric)
             if isinstance(cached_rows, dict) and cached_rows:
-                raw = cached_rows
+                raw.update(cached_rows)
         except Exception:
-            raw = {}
-    if not raw and cache_path.exists():
-        raw = json.loads(cache_path.read_text(encoding="utf-8"))
-    if not raw:
-        resp = requests.get(
-            BALANCED_URL.format(symbol=code),
-            headers={"User-Agent": USER_AGENT},
-            timeout=15,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-        rows = payload.get("data") if isinstance(payload, dict) else payload
-        for item in rows or []:
-            day = str(item.get("date") or "")[:10]
-            val = item.get(metric)
-            if day and val is not None:
-                raw[day] = val
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_text(json.dumps(raw, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+            pass
+    if cache_path.exists():
+        raw.update(json.loads(cache_path.read_text(encoding="utf-8")))
+    stat_path = cache_path if cache_path.exists() else VALUATION_CACHE_PATH
+    latest_d = date.fromisoformat(max(raw)[:10]) if raw else None
+    if _is_disk_cache_stale(stat_path, latest_d, force_refresh=force_refresh):
+        try:
+            resp = requests.get(
+                BALANCED_URL.format(symbol=code),
+                headers={"User-Agent": USER_AGENT},
+                timeout=10 if raw else 15,
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+            rows = payload.get("data") if isinstance(payload, dict) else payload
+            fresh: dict[str, Any] = {}
+            for item in rows or []:
+                day = str(item.get("date") or "")[:10]
+                val = item.get(metric)
+                if day and val is not None and float(val) > 0:
+                    fresh[day] = float(val)
+            if fresh:
+                raw = {**raw, **fresh}
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text(json.dumps(raw, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+            elif cache_path.exists():
+                cache_path.touch()
+        except Exception:
+            if not raw:
+                raise
     frame = pd.DataFrame(sorted(raw.items()), columns=["date", metric])
     frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
     frame[metric] = pd.to_numeric(frame[metric], errors="coerce")
@@ -594,7 +747,15 @@ def _sanitize_ohlcv(frame: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _fetch_danjuan_series(symbol: str, metric: str, latest: str, cache_path: Path, slug: str | None = None) -> pd.DataFrame:
+def _fetch_danjuan_series(
+    symbol: str,
+    metric: str,
+    latest: str,
+    cache_path: Path,
+    slug: str | None = None,
+    *,
+    force_refresh: bool = False,
+) -> pd.DataFrame:
     raw: dict[str, Any] = {}
     if cache_path.exists():
         raw = json.loads(cache_path.read_text(encoding="utf-8"))
@@ -603,14 +764,28 @@ def _fetch_danjuan_series(symbol: str, metric: str, latest: str, cache_path: Pat
             cache_payload = json.loads(VALUATION_CACHE_PATH.read_text(encoding="utf-8"))
             rec = (cache_payload.get("records") or {}).get(slug) or {}
             cached_rows = (rec.get("danjuanHistory") or {}).get(metric)
-            if isinstance(cached_rows, dict) and cached_rows and (not raw or max(cached_rows) > max(raw)):
-                raw = cached_rows
+            if isinstance(cached_rows, dict) and cached_rows:
+                raw.update(cached_rows)
+            for day, obs in (rec.get("valuations") or {}).items():
+                if isinstance(obs, dict) and obs.get(metric) is not None and float(obs[metric]) > 0:
+                    raw[day] = float(obs[metric])
         except Exception:
             pass
-    if not raw:
-        raw = _danjuan_valuation_history(symbol, metric, latest)
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_text(json.dumps(raw, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    stat_path = cache_path if cache_path.exists() else VALUATION_CACHE_PATH
+    latest_d = date.fromisoformat(max(raw)[:10]) if raw else None
+    if _is_disk_cache_stale(stat_path, latest_d, force_refresh=force_refresh):
+        try:
+            fresh = _danjuan_valuation_history(symbol, metric, latest)
+            if fresh:
+                # Preserve newer daily snapshot points on top of weekly Danjuan history
+                raw = {**fresh, **{k: v for k, v in raw.items() if k not in fresh or k > max(fresh)}}
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text(json.dumps(raw, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+            elif cache_path.exists():
+                cache_path.touch()
+        except Exception:
+            if not raw:
+                raise
     frame = pd.DataFrame(sorted(raw.items()), columns=["date", metric])
     frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
     frame[metric] = pd.to_numeric(frame[metric], errors="coerce")
@@ -623,7 +798,7 @@ def _norm_dates(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def load_index_dataset(spec: dict[str, Any], *, end_date: date | None = None) -> pd.DataFrame:
+def load_index_dataset(spec: dict[str, Any], *, end_date: date | None = None, force_refresh: bool = False) -> pd.DataFrame:
     """Load merged daily OHLCV + point-in-time valuation series for one index."""
     end = end_date or datetime.now(MARKET_TZ).date()
     end_str = end.strftime("%Y%m%d")
@@ -634,21 +809,21 @@ def load_index_dataset(spec: dict[str, Any], *, end_date: date | None = None) ->
     custom_val = _load_custom_val_override(slug)
     if custom_val is not None:
         if spec.get("ohlcv_source") == "cni":
-            ohlcv = _norm_dates(_fetch_cni_ohlcv(spec["code"], spec.get("cni_start", "2014-01-01"), end.isoformat(), CACHE_DIR / f"cni_{spec['code']}.csv"))
+            ohlcv = _norm_dates(_fetch_cni_ohlcv(spec["code"], spec.get("cni_start", "2014-01-01"), end.isoformat(), CACHE_DIR / f"cni_{spec['code']}.csv", force_refresh=force_refresh))
         elif val_source in ("csi", "csi_only"):
-            csi_df = _norm_dates(_fetch_csi_daily(spec["code"], spec.get("csi_start", "20100101"), end_str, CACHE_DIR / f"csi_{spec['code']}.csv"))
+            csi_df = _norm_dates(_fetch_csi_daily(spec["code"], spec.get("csi_start", "20100101"), end_str, CACHE_DIR / f"csi_{spec['code']}.csv", force_refresh=force_refresh))
             ohlcv = _sanitize_ohlcv(csi_df.dropna(subset=["close"]).query("close > 0"))
         else:
             tc_start = int(spec.get("ohlcv_start_year") or 2014)
-            ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv"))
+            ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv", force_refresh=force_refresh))
         merged = pd.merge_asof(ohlcv.sort_values("date"), _norm_dates(custom_val).sort_values("date"), on="date", direction="backward")
         merged = merged.dropna(subset=["val"]).reset_index(drop=True)
         return merged[["date", "open", "high", "low", "close", "volume", "val"]].sort_values("date").reset_index(drop=True)
 
     if val_source == "csi":
-        csi_df = _norm_dates(_fetch_csi_daily(spec["code"], spec["csi_start"], end_str, CACHE_DIR / f"csi_{spec['code']}.csv"))
+        csi_df = _norm_dates(_fetch_csi_daily(spec["code"], spec["csi_start"], end_str, CACHE_DIR / f"csi_{spec['code']}.csv", force_refresh=force_refresh))
         tc_start = int(spec.get("ohlcv_start_year") or (2014 if slug == "zz1000" else 2011))
-        tc_df = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv"))
+        tc_df = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv", force_refresh=force_refresh))
         csi_pe = csi_df[["date", "pe"]].dropna().query("pe > 0")
         if slug == "zz1000":
             tc_min = tc_df["date"].min()
@@ -659,42 +834,43 @@ def load_index_dataset(spec: dict[str, Any], *, end_date: date | None = None) ->
         merged = pd.merge(ohlcv, csi_pe, on="date", how="inner")
     elif val_source == "csi_only":
         csi_df = _norm_dates(_fetch_csi_daily(
-            spec["code"], spec.get("csi_start", "20100101"), end_str, CACHE_DIR / f"csi_{spec['code']}.csv"
+            spec["code"], spec.get("csi_start", "20100101"), end_str, CACHE_DIR / f"csi_{spec['code']}.csv", force_refresh=force_refresh
         ))
         csi_df = csi_df.dropna(subset=["pe", "close"]).query("pe > 0 and close > 0").sort_values("date").reset_index(drop=True)
         merged = _sanitize_ohlcv(csi_df)
     elif val_source == "jiucai":
         if spec.get("ohlcv_source") == "cni":
-            ohlcv = _norm_dates(_fetch_cni_ohlcv(spec["code"], spec.get("cni_start", "2014-01-01"), end.isoformat(), CACHE_DIR / f"cni_{spec['code']}.csv"))
+            ohlcv = _norm_dates(_fetch_cni_ohlcv(spec["code"], spec.get("cni_start", "2014-01-01"), end.isoformat(), CACHE_DIR / f"cni_{spec['code']}.csv", force_refresh=force_refresh))
         else:
             tc_start = int(spec.get("ohlcv_start_year") or 2016)
-            ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv"))
-        jc_df = _norm_dates(_fetch_jiucai_history(spec["jiucai_code"], metric, CACHE_DIR / f"jiucai_{spec['jiucai_code']}_{metric}.json"))
+            ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv", force_refresh=force_refresh))
+        jc_df = _norm_dates(_fetch_jiucai_history(spec["jiucai_code"], metric, CACHE_DIR / f"jiucai_{spec['jiucai_code']}_{metric}.json", force_refresh=force_refresh))
         merged = pd.merge(ohlcv.sort_values("date"), jc_df.sort_values("date"), on="date", how="inner")
     elif val_source == "balanced":
         if spec.get("ohlcv_source") == "cni":
-            ohlcv = _norm_dates(_fetch_cni_ohlcv(spec["code"], spec.get("cni_start", "2020-01-01"), end.isoformat(), CACHE_DIR / f"cni_{spec['code']}.csv"))
+            ohlcv = _norm_dates(_fetch_cni_ohlcv(spec["code"], spec.get("cni_start", "2020-01-01"), end.isoformat(), CACHE_DIR / f"cni_{spec['code']}.csv", force_refresh=force_refresh))
         else:
             tc_start = int(spec.get("ohlcv_start_year") or 2020)
-            ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv"))
-        bal_df = _norm_dates(_fetch_balanced_series(slug, spec["code"], metric, CACHE_DIR / f"balanced_{spec['code']}_{metric}.json"))
+            ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv", force_refresh=force_refresh))
+        bal_df = _norm_dates(_fetch_balanced_series(slug, spec["code"], metric, CACHE_DIR / f"balanced_{spec['code']}_{metric}.json", force_refresh=force_refresh))
         merged = pd.merge_asof(ohlcv.sort_values("date"), bal_df.sort_values("date"), on="date", direction="backward")
         merged = merged.dropna(subset=[metric]).reset_index(drop=True)
     else:
         if spec.get("ohlcv_source") == "csi":
             csi_df = _norm_dates(_fetch_csi_daily(
-                spec["code"], spec.get("csi_start", "20140101"), end_str, CACHE_DIR / f"csi_{spec['code']}.csv"
+                spec["code"], spec.get("csi_start", "20140101"), end_str, CACHE_DIR / f"csi_{spec['code']}.csv", force_refresh=force_refresh
             ))
             ohlcv = _sanitize_ohlcv(csi_df.dropna(subset=["close"]).query("close > 0"))
         else:
             tc_start = int(spec.get("ohlcv_start_year") or (2020 if slug in ("kc50", "hstech") else 2016))
-            ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv"))
+            ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv", force_refresh=force_refresh))
         dj_df = _norm_dates(_fetch_danjuan_series(
             spec["danjuan_symbol"],
             metric,
             end.isoformat(),
             CACHE_DIR / f"danjuan_{spec['danjuan_symbol']}_{metric}.json",
             slug=slug,
+            force_refresh=force_refresh,
         ))
         if spec.get("danjuan_implied_daily"):
             px_ref = ohlcv[["date", "close"]].rename(columns={"date": "px_date", "close": "px_at_val"}).sort_values("px_date")

@@ -1437,24 +1437,6 @@ class WatchlistHandler(BaseHTTPRequestHandler):
                 return
             self._send_json(result)
             return
-        if path == "/api/quant-signals/refresh":
-            lb = 7
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-                if 0 < length <= 8192:
-                    req_obj = json.loads(self.rfile.read(length))
-                    if isinstance(req_obj, dict) and req_obj.get("lookback_days") is not None:
-                        lb = int(req_obj["lookback_days"])
-            except (ValueError, TypeError, json.JSONDecodeError):
-                lb = 7
-            try:
-                payload = get_recent_signals_payload(lookback_days=lb, force_refresh=True)
-            except Exception as error:
-                self.log_message("Quant signals refresh error: %s", error)
-                self._send_json({"error": f"刷新近期操作信号失败：{error}"}, 500)
-                return
-            self._send_json(payload)
-            return
         if path == "/api/investor-holdings/managers":
             if self.headers.get_content_type() != "application/json":
                 self._send_json({"error": "请提交 JSON 请求"}, 415)

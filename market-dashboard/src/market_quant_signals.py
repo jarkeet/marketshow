@@ -12,6 +12,7 @@ import pandas as pd
 from market_index_backtest import (
     CASH_ANNUAL_YIELD,
     ONE_WAY_COST_RATE,
+    current_backtest_data_slot,
     evaluate_acceptance,
     evaluate_sample_sufficiency,
 )
@@ -30,6 +31,7 @@ from market_quant_backtest import (
     _run_cached_single,
     _summarize_cached,
     clear_quant_caches,
+    refresh_backtest_datasets,
 )
 
 
@@ -143,14 +145,15 @@ def get_recent_signals_payload(*, lookback_days: int = 7, force_refresh: bool = 
     """Run all 39 indices with their assigned optimal models and summarize active/recent signals."""
     lb = max(1, min(60, int(lookback_days)))
     today_str = datetime.now(MARKET_TZ).strftime("%Y-%m-%d")
+    slot = current_backtest_data_slot()
 
     if force_refresh:
-        clear_quant_caches()
+        refresh_backtest_datasets(force_refresh=True)
         with _SIGNALS_LOCK:
             _SIGNALS_CACHE.clear()
     else:
         with _SIGNALS_LOCK:
-            cached = _SIGNALS_CACHE.get((today_str, lb))
+            cached = _SIGNALS_CACHE.get((slot, lb))
         if cached is not None:
             return cached
 
@@ -357,5 +360,5 @@ def get_recent_signals_payload(*, lookback_days: int = 7, force_refresh: bool = 
     with _SIGNALS_LOCK:
         if len(_SIGNALS_CACHE) >= 16:
             _SIGNALS_CACHE.clear()
-        _SIGNALS_CACHE[(today_str, lb)] = payload
+        _SIGNALS_CACHE[(slot, lb)] = payload
     return payload

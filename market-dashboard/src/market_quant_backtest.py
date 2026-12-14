@@ -1,6 +1,7 @@
 """Interactive quantitative backtest service for /quant-backtest/."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime
 import math
@@ -24,6 +25,7 @@ from market_index_backtest import (
     ValuePyramidParams,
     compute_features,
     compute_sector_trend_features,
+    current_backtest_data_slot,
     evaluate_acceptance,
     evaluate_sample_sufficiency,
     first_valid_signal_index,
@@ -39,6 +41,7 @@ from market_index_valuation import MARKET_TZ
 
 
 _CACHE_LOCK = threading.Lock()
+_CACHE_DATA_SLOT: str | None = None
 _RAW_DF_CACHE: dict[str, pd.DataFrame] = {}
 _BASE_FEAT_CACHE: dict[str, tuple[pd.DataFrame, int]] = {}
 _FEAT_ARRAY_CACHE: dict[str, dict[str, Any]] = {}
@@ -819,7 +822,9 @@ def get_quant_catalog() -> dict[str, Any]:
 
 def clear_quant_caches() -> None:
     """Clear all cached raw datasets, feature arrays, curves, and summary stats."""
+    global _CACHE_DATA_SLOT
     with _CACHE_LOCK:
+        _CACHE_DATA_SLOT = None
         _RAW_DF_CACHE.clear()
         _BASE_FEAT_CACHE.clear()
         _FEAT_ARRAY_CACHE.clear()
@@ -827,7 +832,70 @@ def clear_quant_caches() -> None:
         _SUMMARY_CACHE.clear()
 
 
+def _ensure_cache_slot() -> str:
+    """Invalidate in-memory quant caches automatically whenever a new market-close slot begins."""
+    global _CACHE_DATA_SLOT
+    slot = current_backtest_data_slot()
+    with _CACHE_LOCK:
+        if _CACHE_DATA_SLOT is not None and _CACHE_DATA_SLOT != slot:
+            _RAW_DF_CACHE.clear()
+            _BASE_FEAT_CACHE.clear()
+            _FEAT_ARRAY_CACHE.clear()
+            _CURVE_CACHE.clear()
+            _SUMMARY_CACHE.clear()
+        _CACHE_DATA_SLOT = slot
+    return slot
+
+
+def refresh_backtest_datasets(slugs: list[str] | None = None, *, force_refresh: bool = True) -> dict[str, Any]:
+    """Incrementally sync market/valuation disk caches and rebuild in-memory base features in parallel."""
+    global _CACHE_DATA_SLOT
+    t0 = time.perf_counter()
+    targets = [s for s in (slugs or ALL_SLUGS) if s in SPEC_MAP]
+    target_set = set(targets)
+    slot = current_backtest_data_slot()
+    with _CACHE_LOCK:
+        _CACHE_DATA_SLOT = slot
+        for s in targets:
+            _RAW_DF_CACHE.pop(s, None)
+            _BASE_FEAT_CACHE.pop(s, None)
+            _FEAT_ARRAY_CACHE.pop(s, None)
+        for k in [k for k in _CURVE_CACHE if k[0] in target_set]:
+            _CURVE_CACHE.pop(k, None)
+        for k in [k for k in _SUMMARY_CACHE if k[0] in target_set]:
+            _SUMMARY_CACHE.pop(k, None)
+
+    def _load_one(slug: str) -> tuple[str, pd.DataFrame, pd.DataFrame, int]:
+        spec = SPEC_MAP[slug]
+        df = load_index_dataset(spec, force_refresh=force_refresh)
+        feat = compute_features(df, ma_fast=20, ma_mid=60, ma_tight=10)
+        sidx = first_valid_signal_index(feat)
+        return slug, df, feat, sidx
+
+    loaded: list[tuple[str, pd.DataFrame, pd.DataFrame, int]] = []
+    workers = min(8, max(1, len(targets)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for res in pool.map(_load_one, targets):
+            loaded.append(res)
+
+    latest_dates: list[str] = []
+    with _CACHE_LOCK:
+        for slug, df, feat, sidx in loaded:
+            _RAW_DF_CACHE[slug] = df
+            _BASE_FEAT_CACHE[slug] = (feat, sidx)
+            if not df.empty:
+                latest_dates.append(pd.Timestamp(df["date"].max()).strftime("%Y-%m-%d"))
+
+    return {
+        "updated_count": len(loaded),
+        "latest_data_date": max(latest_dates, default=""),
+        "slot": slot,
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+    }
+
+
 def _get_cached_data(slug: str) -> tuple[pd.DataFrame, pd.DataFrame, int]:
+    _ensure_cache_slot()
     spec = SPEC_MAP[slug]
     with _CACHE_LOCK:
         df = _RAW_DF_CACHE.get(slug)
@@ -1768,6 +1836,9 @@ def run_custom_backtest(req: dict[str, Any]) -> dict[str, Any]:
         if diffs:
             custom_diffs[mk] = diffs
 
+    if bool(req.get("force_refresh", False)):
+        refresh_backtest_datasets(selected_slugs, force_refresh=True)
+
     index_results: list[dict[str, Any]] = []
     for slug in selected_slugs:
         spec = SPEC_MAP[slug]
@@ -1845,8 +1916,10 @@ def run_custom_backtest(req: dict[str, Any]) -> dict[str, Any]:
     )
 
     elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 1)
+    latest_data_date = max((it["benchmark"]["end_date"] for it in index_results), default="")
     payload = {
         "generated_at": datetime.now(MARKET_TZ).strftime("%Y-%m-%d %H:%M:%S"),
+        "latest_data_date": latest_data_date,
         "elapsed_ms": elapsed_ms,
         "config": {
             "primary_model": primary_model,

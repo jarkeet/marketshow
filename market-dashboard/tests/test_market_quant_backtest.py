@@ -55,6 +55,7 @@ class QuantBacktestServiceTests(unittest.TestCase):
             "run_sensitivity": True,
         })
         self.assertEqual(default_res["active_models"], ["model_d", "model_a", "model_b"])
+        self.assertTrue(default_res.get("latest_data_date"))
         self.assertEqual(default_res["custom_diffs"], {})
         self.assertEqual(len(default_res["indices"]), 2)
         bank_item = default_res["indices"][0]

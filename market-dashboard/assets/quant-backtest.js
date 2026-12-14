@@ -585,7 +585,8 @@
   }
 
   /* ---- Backtest Execution ---- */
-  async function runBacktest() {
+  async function runBacktest(opts = {}) {
+    const forceRefresh = Boolean(opts && opts.forceRefresh);
     if (!state.selectedSlugs.length) {
       $("qb-error-banner").textContent = "请至少选择 1 只指数再运行回测。";
       $("qb-error-banner").hidden = false;
@@ -593,10 +594,14 @@
     }
     $("qb-error-banner").hidden = true;
     const btn = $("qb-run-btn");
+    const syncBtn = $("qb-sync-data");
     btn.disabled = true;
+    if (syncBtn) syncBtn.disabled = true;
     btn.classList.add("is-loading");
-    $("qb-run-label").textContent = "正在回测…";
-    $("qb-run-meta").textContent = `计算 ${state.selectedSlugs.length} 只指数中…`;
+    $("qb-run-label").textContent = forceRefresh ? "正在同步并回测…" : "正在回测…";
+    $("qb-run-meta").textContent = forceRefresh
+      ? "正在同步最新收盘行情并回测…"
+      : `计算 ${state.selectedSlugs.length} 只指数中…`;
 
     const activeModels = [state.primaryModel, ...state.compareModels];
     const paramsPayload = {};
@@ -617,6 +622,7 @@
       run_sensitivity: $("qb-run-sensitivity").checked,
       sensitivity_slugs: state.sensSlugs ? state.sensSlugs.filter((s) => state.selectedSlugs.includes(s)).slice(0, 4) : null,
       params: paramsPayload,
+      force_refresh: forceRefresh,
     };
 
     try {
@@ -642,13 +648,15 @@
       state.chartDrag = null;
       renderAllResults();
       $("qb-results").hidden = false;
-      $("qb-run-meta").textContent = `完成于 ${data.generated_at.slice(11)} · 耗时 ${data.elapsed_ms} ms`;
+      const dtTxt = data.latest_data_date ? `数据截至 ${data.latest_data_date} · ` : "";
+      $("qb-run-meta").textContent = `${dtTxt}完成于 ${data.generated_at.slice(11)} · 耗时 ${data.elapsed_ms} ms`;
     } catch (err) {
       $("qb-error-banner").textContent = `回测失败：${err.message}`;
       $("qb-error-banner").hidden = false;
       $("qb-run-meta").textContent = "运行出错";
     } finally {
       btn.disabled = false;
+      if (syncBtn) syncBtn.disabled = false;
       btn.classList.remove("is-loading");
       $("qb-run-label").textContent = "运行全量回测";
     }
@@ -1847,7 +1855,10 @@
     ["qb-cost-bps", "qb-cash-pct", "qb-oos-start", "qb-include-benchmark"].forEach((id) => {
       $(id).addEventListener("change", updateCalibSummary);
     });
-    $("qb-run-btn").addEventListener("click", runBacktest);
+    $("qb-run-btn").addEventListener("click", () => runBacktest());
+    if ($("qb-sync-data")) {
+      $("qb-sync-data").addEventListener("click", () => runBacktest({ forceRefresh: true }));
+    }
 
     $("qb-model-grid").addEventListener("click", (ev) => {
       const btn = ev.target.closest("button[data-act]");

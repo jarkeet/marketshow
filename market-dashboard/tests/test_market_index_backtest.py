@@ -1,4 +1,9 @@
+from datetime import date, datetime
+import os
+from pathlib import Path
+import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -641,3 +646,64 @@ class BacktestEngineTests(unittest.TestCase):
         # Disabling filter (min_er20=0.0) permits the Friday MA breakout entry
         _, eps_unfiltered = bt.run_sector_trend(feat, start_idx=122, params=bt.SectorTrendParams(min_er20=0.0))
         self.assertGreaterEqual(len(eps_unfiltered), 1)
+
+    def test_expected_close_date_and_staleness_rules(self):
+        # Mon 2026-12-14 before 17:00 CST -> expects Fri 2026-12-11
+        exp_pre, bound_pre = bt._expected_close_date(datetime(2026, 12, 14, 16, 59, tzinfo=bt.MARKET_TZ))
+        self.assertEqual(exp_pre, date(2026, 12, 11))
+        self.assertEqual(bound_pre.hour, 17)
+
+        # Mon 2026-12-14 at 17:00 CST -> expects Mon 2026-12-14
+        exp_post, _ = bt._expected_close_date(datetime(2026, 12, 14, 17, 0, tzinfo=bt.MARKET_TZ))
+        self.assertEqual(exp_post, date(2026, 12, 14))
+        self.assertEqual(bt.current_backtest_data_slot(datetime(2026, 12, 14, 20, 0, tzinfo=bt.MARKET_TZ)), "2026-12-14-postclose")
+
+        # Sun 2026-12-13 -> expects Fri 2026-12-11
+        exp_sun, _ = bt._expected_close_date(datetime(2026, 12, 13, 12, 0, tzinfo=bt.MARKET_TZ))
+        self.assertEqual(exp_sun, date(2026, 12, 11))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = Path(tmpdir) / "cache.csv"
+            p.write_text("date,close\n2026-12-11,4000\n", encoding="utf-8")
+            mon_evening = datetime(2026, 12, 14, 20, 0, tzinfo=bt.MARKET_TZ)
+            # mtime before 17:00 Dec 14 -> stale
+            old_ts = datetime(2026, 12, 12, 20, 0, tzinfo=bt.MARKET_TZ).timestamp()
+            os.utime(p, (old_ts, old_ts))
+            self.assertTrue(bt._is_disk_cache_stale(p, date(2026, 12, 11), now=mon_evening))
+            # If latest_cached >= expected -> fresh regardless of mtime
+            self.assertFalse(bt._is_disk_cache_stale(p, date(2026, 12, 14), now=mon_evening))
+            # If mtime >= boundary -> already checked for this close slot -> not stale
+            new_ts = datetime(2026, 12, 14, 17, 5, tzinfo=bt.MARKET_TZ).timestamp()
+            os.utime(p, (new_ts, new_ts))
+            self.assertFalse(bt._is_disk_cache_stale(p, date(2026, 12, 11), now=mon_evening))
+            self.assertTrue(bt._is_disk_cache_stale(p, date(2026, 12, 11), force_refresh=True, now=mon_evening))
+
+    def test_fetch_csi_daily_incremental_fallback_on_network_error(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = Path(tmpdir) / "csi_000300.csv"
+            p.write_text(
+                "date,open,high,low,close,volume,pe\n2026-12-11,3976.23,3995.91,3952.37,3989.75,2277975.41,13.02\n",
+                encoding="utf-8",
+            )
+            old_ts = datetime(2026, 12, 12, 15, 0, tzinfo=bt.MARKET_TZ).timestamp()
+            os.utime(p, (old_ts, old_ts))
+
+            # Network error during incremental refresh must fall back safely to cached CSV
+            with mock.patch.object(bt.requests, "get", side_effect=bt.requests.ConnectionError("offline")):
+                df_fallback = bt._fetch_csi_daily("000300", "20110101", "20261214", p, force_refresh=True)
+            self.assertEqual(len(df_fallback), 1)
+            self.assertEqual(pd.Timestamp(df_fallback["date"].iloc[-1]).strftime("%Y-%m-%d"), "2026-12-11")
+
+            # Incremental merge adds new date without duplicating existing rows
+            mock_resp = mock.Mock()
+            mock_resp.raise_for_status.return_value = None
+            mock_resp.json.return_value = {
+                "data": [
+                    {"tradeDate": "20261211", "open": 3976.23, "high": 3995.91, "low": 3952.37, "close": 3989.75, "tradingVol": 227797541, "peg": 13.02},
+                    {"tradeDate": "20261214", "open": 3993.10, "high": 4021.09, "low": 3986.73, "close": 3998.25, "tradingVol": 187391115, "peg": 13.19},
+                ]
+            }
+            with mock.patch.object(bt.requests, "get", return_value=mock_resp):
+                df_merged = bt._fetch_csi_daily("000300", "20110101", "20261214", p, force_refresh=True)
+            self.assertEqual([pd.Timestamp(d).strftime("%Y-%m-%d") for d in df_merged["date"]], ["2026-12-11", "2026-12-14"])
+            self.assertAlmostEqual(float(df_merged["pe"].iloc[-1]), 13.19, places=2)
