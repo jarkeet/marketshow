@@ -2213,6 +2213,14 @@
       state.primaryModel = defs.primary_model;
       state.compareModels = [...defs.compare_models];
       state.selectedSlugs = [...defs.selected_slugs];
+      const query = new URLSearchParams(location.search);
+      const slug = query.get("index"), model = query.get("model");
+      if (state.catalog.groups.some(g => g.specs.some(s => s.slug === slug))) {
+        state.selectedSlugs = [slug];
+        const keys = state.catalog.models.map(m => m.key);
+        state.primaryModel = keys.includes(model) ? model : defs.primary_model;
+        state.compareModels = keys.filter(k => k !== state.primaryModel);
+      }
       $("qb-cost-bps").value = defs.cost_one_way_bps;
       $("qb-cash-pct").value = defs.cash_annual_pct;
       $("qb-oos-start").value = defs.oos_start;

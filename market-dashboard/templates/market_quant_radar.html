@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>机会雷达 · MarketShow</title>
+  <link rel="stylesheet" href="/assets/market-site.css">
+  <link rel="stylesheet" href="/assets/quant-radar.css">
+  <script src="/assets/quant-radar.js" defer></script>
+</head>
+<body>
+<!-- SITE_NAVIGATION -->
+<main>
+  <header class="bar">
+    <div><div class="tag"><a href="/quant-radar/">← 返回机会雷达</a></div><h1>旧版组合实验 · V1</h1>
+      <span id="asof">收盘后观察 · 每年评估证据 · 手动决策</span></div>
+    <div class="actions">
+      <a href="/quant-signals/">单模型信号</a><a href="/quant-backtest/">自定义回测</a>
+      <button id="sync" class="primary" disabled>同步收盘数据</button>
+    </div>
+  </header>
+  <div id="status" role="status">正在计算各指数的模型证据与组合历史，首次加载约需十几秒…</div>
+  <div id="warnings" role="alert"></div>
+  <div id="app" hidden>
+    <section id="overview"></section>
+    <section id="opportunity">
+      <div class="bar"><h2>大级别机会追踪</h2><div class="actions"><a href="#pairs">E 与四模型配对 ↓</a><a href="#simulation">调仓与模型对照 ↓</a></div></div>
+      <div id="e-live"></div>
+      <details id="e-study">
+        <summary id="e-title">E 提前量与用途对比</summary>
+        <p id="e-summary"></p>
+        <div class="scroll"><table>
+          <thead><tr><th>独立试验账户</th><th>原版累计</th><th>提前版累计</th><th>最大回撤</th><th>平均仓位</th><th>调仓次数</th><th>延迟1日</th><th>剔除最佳预警</th><th>65% / 75% 阈值</th></tr></thead>
+          <tbody id="e-accounts"></tbody>
+        </table></div>
+        <p>比较四个固定宽基和一个辅助方案。均为独立模拟，原版只在确认时配置20%，提前版增加5%预警仓，确认后总仓位调至20%，失效或退出后归零。除原版列外均以提前版为基础。成本、年份沿用下方回测口径，剩余现金零收益，不叠加到原组合。剔除列仅删除各方案表现最好的一次已结束预警，保留后续确认。<a href="#simulation">更改回测区间 ↓</a></p>
+        <details><summary>逐次预警 · 当时可见的辅助信号</summary>
+          <p>价格统计使用沪深300。次日开盘起到升级或失效后的下一个开盘计算区间涨跌，未扣费。最差浮动按期间最低收盘计算。提前天数仅对观察期内升级的样本计算。</p>
+          <div class="scroll limited"><table>
+            <thead><tr><th>预警日</th><th>模拟入场</th><th>后续状态</th><th>状态日期</th><th>提前交易日</th><th>区间涨跌</th><th>最差浮动</th><th>第10日收盘</th><th>当日已有信号</th></tr></thead>
+            <tbody id="e-alerts"></tbody>
+          </table></div>
+        </details>
+      </details>
+      <details><summary>提前预警规则与辅助筛选</summary>
+        <p>近20个交易日内某天出现以下三项中的两项即观察。① 沪深300距250日高点回撤≥12%或估值分位≤30%。② 滞后恐惧贪婪≤25。③ 站上MA20的境内指数占比≤20%。</p>
+        <p>快速预警要求沪深300收盘高于MA5、当日上涨指数占比≥70%、情绪有值且低于80，并满足单日涨幅≥1.5%，或3日涨幅≥2%且MA20广度比10日低点回升至少20个百分点。广度至少覆盖8只，两次预警相隔至少20个交易日。</p>
+        <p>最多观察10个交易日。原版确认优先升级。否则收盘跌破预警日收盘的97%与当日近5日最低收盘两者中的较高值、情绪过热、数据缺失或到期则撤销预警。次日开盘可能跳空，失效线不保证成交价。</p>
+        <p>辅助模式只在预警或确认时重选。境内指数需数据对齐、站上自身MA5、证据为A/B级的模型平均已执行仓位≥30%。按其中仓位≥30%的模型数、平均仓位由高到低取前三名等权，空缺全部留现金。信号只供复核，不自动修改原组合。</p>
+      </details>
+      <h3 class="baseline-title">原组合 · 确认与仓位</h3>
+      <div id="phases"></div>
+      <details><summary id="event-summary">历史机会复盘</summary>
+        <div class="actions"><label>市场条件 <select id="which-event"><option value="review">E 恐慌修复</option><option value="diffusion">F 行业扩散环境</option></select></label></div>
+        <p id="event-compare"></p>
+        <div class="scroll"><table><thead><tr><th>确认日</th><th>次日开盘</th><th>20日收益</th><th>60日收益</th><th>120日收益</th><th>60日最差浮动</th></tr></thead><tbody id="episodes"></tbody></table></div>
+      </details>
+    </section>
+    <div class="bar"><h2>重点观察 <span id="count"></span></h2>
+      <div class="actions"><a href="#matrix">全部指数 ↓</a><a href="#simulation">组合回测 ↓</a><a href="#rules">规则与限制 ↓</a></div>
+    </div>
+    <div id="picks"></div>
+    <p id="change"></p>
+    <section id="pairs">
+      <div class="bar"><h2>E 辅助效果 · 逐指数对照</h2><a href="#simulation">调整年份与成本 ↓</a></div>
+      <p id="pair-period"></p>
+      <div id="pair-kpis"></div>
+      <p id="pair-stability"></p>
+      <div class="bar">
+        <div class="actions">
+          <select id="pair-model" aria-label="原模型"><option value="">全部模型</option><option value="model_a">E + A 深值</option><option value="model_b">E + B 动态</option><option value="model_c">E + C 趋势</option><option value="model_d">E + D 回归</option></select>
+          <select id="pair-filter" aria-label="辅助效果"><option value="both">收益与回撤双改善</option><option value="trusted">双改善且两项均 A/B 级</option><option value="stable">双评级达标且逐年启用也双改善</option><option value="walk">逐年启用后双改善</option><option value="risk">仅回撤改善</option><option value="gain">仅收益改善</option><option value="none">未改善或无干预</option><option value="all">全部境内</option><option value="cross">跨境观察</option></select>
+          <input type="search" id="pair-search" placeholder="指数名称 / 代码" aria-label="配对搜索">
+          <select id="pair-sort" aria-label="配对排序"><option>证据优先</option><option>收益增幅</option><option>回撤改善</option><option>逐年启用增幅</option></select>
+        </div>
+        <button id="pair-download">导出筛选结果</button>
+      </div>
+      <p id="pair-hint"></p>
+      <div class="scroll limited"><table id="pair-table">
+        <thead><tr><th>指数 · 模型</th><th>原评级</th><th>E 增益级</th><th>原累计</th><th>加 E 累计</th><th>收益差</th><th>原回撤</th><th>加 E 回撤</th><th>回撤改善</th><th>逐年启用收益差</th><th>逐年回撤改善</th></tr></thead>
+        <tbody id="pair-rows"></tbody>
+      </table></div>
+      <details><summary>辅助仓位、灵敏度与增益评分规则</summary>
+        <p>原模型采用默认参数，空仓时 E 不能开仓。收盘后判断，下一当地交易日开盘调整。压力观察且指数连续两日低于 MA20 时按原仓位的75%模拟。快速预警通过复核且指数站上 MA5 时按110%，原版确认且指数站上 MA5 时按120%。最高100%，原模型减仓日不得加仓。其余恢复原仓位。缺少情绪、广度或估值过期时停用辅助。跨境只供观察。</p>
+        <p>灵敏档在预警期站上 MA5 即复核通过。平衡档要求沪深300连续两天在 MA5 上且前一天已预警，或当日上涨占比≥85%且沪深300涨幅≥2%。严格档要求连续两天、MA20广度≥50%、情绪回到20以上。三档在同一次预警内只确认一次。快速提醒仍保留；回测默认平衡档，不按指数择优换档。</p>
+        <p>双改善要求累计收益提高且最大回撤缩小，差值均按百分点显示。每行使用自身预热后可用的相同日期，沿用区间前已执行仓位，未强制平仓。逐年启用按每年年初的原模型与 E 增益两项评级均达 A/B 才叠加 E，其余时间按原模型。历史结果不会改动现有组合。</p>
+        <p>两项评级分开。E 增益评级用评价年之前最多8个自然年，固定单边2.5 bp。有效年覆盖1月至12月24日或以后、至少200个交易日且有实际仓位差。相邻干预相隔不超过10个交易日合并为一段。少于3个有效年或6段不评级。</p>
+        <p>样本20分（有效年/5、段数/12取较小值，上限1后乘20），年度胜出率25分，收益及回撤各改善10分，灵敏、严格、延迟一日、双倍成本四种测试各双改善得5分，剔除最佳干预后仍双改善10分，超过按平均仓位比缩放后封顶100%的原模型5分。该缩放仅用于事后归因。</p>
+        <p>A、B均需历史双改善。A至少80分、5年、年度胜率≥60%、通过3项压力测试且剔除最佳段仍双改善。B至少60分、年度胜率≥50%、通过2项且包含双倍成本。其余有单项改善为C，否则D。各指数高度相关，分数未经多重检验校正；个别小幅改善可能没有实际意义。</p>
+      </details>
+    </section>
+    <section id="matrix">
+      <div class="bar"><h2>策略证据矩阵</h2><div class="actions">
+        <select id="matrix-mode" aria-label="矩阵评级"><option value="original">原模型评级</option><option value="e">E 增益评级</option></select>
+        <input id="search" type="search" placeholder="指数名称 / 代码" aria-label="搜索指数">
+        <select id="filter" aria-label="筛选指数">
+          <option>全部指数</option><option>我的关注</option><option>状态变化</option><option>重点观察</option><option>宽基</option><option>行业</option><option>跨境</option><option>证据待积累</option>
+        </select>
+        <select id="order" aria-label="排序"><option>观察优先</option><option>轮动强度</option><option>估值从低到高</option><option>证据从高到低</option></select>
+      </div></div>
+      <p id="legend"></p>
+      <div class="scroll limited"><table><thead><tr>
+        <th>关注 · 指数</th><th>状态</th><th>同组排名</th><th>60日</th><th>120日</th><th>估值分位</th><th>趋势</th><th>模型支持</th>
+        <th>A 深值</th><th>B 动态</th><th>C 趋势</th><th>D 回归</th>
+      </tr></thead><tbody id="rows"></tbody></table></div>
+    </section>
+    <section id="simulation">
+      <div class="bar"><h2>调仓与模型对照</h2>
+        <form id="run" class="actions">
+          <label>起始年 <input type="number" id="start" min="2016" value="2021" required></label>
+          <label>结束年 <input type="number" id="end" min="2016" placeholder="最新"></label>
+          <label>单边成本 <input type="number" id="bps" min="0" max="100" step="0.1" value="2.5" required> bp</label>
+          <button class="primary">重新回测</button>
+        </form>
+      </div>
+      <p>同一行调仓规则下比较新增模型。点击方案查看对应净值、持仓及交易记录。年份仅改变回放，不回拨上方的当前观察名单。</p>
+      <div class="scroll"><table id="compare"><thead><tr><th>调仓 · 方案</th><th>累计</th><th>年化</th><th>最大回撤</th><th>平均仓位</th><th>同仓沪深300</th><th>双倍成本累计</th><th>调仓次数</th><th>双边换手</th><th>优于原组年份</th></tr></thead><tbody id="runs"></tbody></table></div>
+      <p id="attribution"></p>
+      <h3 id="selected"></h3>
+      <p id="period"></p>
+      <div id="portfolio"></div>
+      <div class="split"><div><div id="chart"></div><div id="readout"></div></div>
+        <div class="scroll"><table><thead><tr><th>净值对照</th><th>累计</th><th>年化</th><th>最大回撤</th></tr></thead><tbody id="stats"></tbody></table></div>
+      </div>
+      <details><summary>分年收益对比</summary><div class="scroll"><table id="annums"></table></div></details>
+      <details><summary id="robust-title">重大信号压力测试</summary>
+        <p>只调整普通触发的最短间隔，或将所有成交推迟一个交易日，或移除修复进出作为重算时点。最后一项仍允许在其他重算日使用 E。观察结果是否依赖精确时点。</p>
+        <div class="scroll"><table><thead><tr><th>情景</th><th>累计</th><th>年化</th><th>最大回撤</th></tr></thead><tbody id="robust"></tbody></table></div>
+      </details>
+      <details><summary>调仓记录与新增模型贡献仓位</summary><div class="scroll limited"><table>
+        <thead><tr><th>决策收盘</th><th>模拟成交日</th><th>触发原因</th><th>上限</th><th>E / F 新增</th><th>目标分配</th><th>实际变动 / 净值</th></tr></thead><tbody id="journal"></tbody>
+      </table></div></details>
+    </section>
+    <section id="rules"><h2>规则与限制</h2>
+      <details open><summary>如何确认大级别机会？</summary>
+        <p>E · 恐慌修复。沪深300距近250日高点回撤至少15%或估值分位≤25%，同时滞后恐惧贪婪≤20，进入40交易日观察窗。情绪回到20与80之间、收盘重上MA20、站上60日线的境内指数占比≥50%且较20日低点回升至少20个百分点才确认。连续5天低于MA20、情绪≥80或缺失、满120日均退出。两次确认间隔至少60日。广度至少覆盖8只，指数间有重叠。</p>
+        <p>F · 行业扩散。大盘趋势≥2项、广度≥55%、情绪在20与80之间时，选择60和120日平均涨幅为正且超过沪深300、趋势达标的前三个行业。按60日波动率倒数分配，每个最多占该模块一半。只有一个合格行业时另一半留现金。</p>
+        <p>E 配置沪深300，F 配置行业。两者仅分配原组合未用的仓位额度，启用时平分余量，各最多增加20个百分点，单指数总目标≤25%。两者是组合层研究假设，未获单指数 A/B 评级。上方基础候选及模拟持仓提醒始终按原组合月度规则展示。</p>
+        <p>月度、季度按自然月初或季初执行。重大信号组期初建仓，之后仅在修复确认或退出、大盘趋势连续5天切换强弱、情绪进入极端区时重算。普通触发距上次至少20个交易日，冷却期内不补发；修复确认和退出可即时触发。所有方案使用同一组时点，按信号后下一个交易日开盘模拟。定期组在调仓日之间不会响应退出。</p>
+        <p>同仓基准按各方案事后平均仓位、相同调仓日期持有沪深300，仅帮助解释仓位差异。双倍成本保持原信号重算成交费用。优于原组按自然年比较，含首尾不足一年部分。所有结果均为历史探索，未通过独立实盘验证。</p>
+      </details>
+      <details open><summary>每天看什么？什么时候才调仓？</summary>
+        <p>以上海时间 17 点前的前一工作日、17 点后的当日为截止上限，实际以沪深300最后有效交易日为准。同步按钮联网追加收盘数据，节假日可能无新增。星标仅保存在本浏览器。这里不连接券商，不会下单。</p>
+        <p>市场估值取沪深300历史 PE 分位（5年与10年等权，至少250个历史观测），≤30% / 中间 / ≥80% 对应 85% / 65% / 40% 基础上限。趋势看收盘高于 MA60、高于 MA120、MA60 高于20个交易日前，满足 0 / 1 / 2–3 项分别乘 0.4 / 0.65 / 1。</p>
+        <p>恐惧贪婪取信号日前最近一期，最多回看10个自然日。≤20 时上限55%，≥80 或缺失时上限40%，与估值乘趋势后的数值取低。指数行情与基准日期不一致或估值滞后超过14个自然日，均标为数据未对齐。休市可能导致延迟，数据有修订风险。</p>
+        <p>分别在宽基（含红利）与行业内按60日和120日涨幅均值排序。强度须为正、进入前1/3（向上取整，至少覆盖本组名额）、趋势至少2项，且获 A/B 级的模型已执行仓位等权均值≥30%，空仓也计入。按排名取宽基1席、行业3席，每席分配上限的1/4，缺席留现金。跨境因交易日、汇率差异只观察。数据未对齐不参与当期排名。</p>
+      </details>
+      <details><summary>模型证据如何分级？</summary>
+        <p>信号当年前8个自然年内，首尾覆盖1月至12月24日或以后、至少200个交易日且仓位超过1%的天数至少20天才计有效年。模型采用默认参数，单边2.5 bp。按各年实际平均仓位乘指数日收益构造同仓对照，仅用于事后归因，不作为当年交易输入。</p>
+        <p>总分为五项分别四舍五入后相加。有效年数满6年得20分，年度跑赢同仓比例×30，超额中位数从0至3个百分点线性计0–20分，双倍成本仍跑赢比例×15，年内最大回撤不劣于同仓的比例×15。</p>
+        <p>少于3年显示 —。A级至少80分、5个有效年、正常及双倍成本胜出比例均≥60%、超额中位数为正。B级至少60分、胜出比例≥50%、中位数为正。其余≥40为C，否则D。分数是历史证据的规则汇总，不代表未来胜率或统计显著性。</p>
+      </details>
+      <details><summary>模拟成交与研究限制</summary>
+        <p>原组合使用决策日已执行的模型仓位。日间自然漂移，缺报价的存量持仓按最近价格保留并跳过该次交易。组合成本仅作用于组合成交，不改变评级。同期比较沪深300满仓和每月恢复五成仓位。现金收益为零。</p>
+        <p>采用当前指数池与历史价格序列，可能有幸存者偏差。未额外计分红、ETF跟踪偏差、冲击成本、停牌与涨跌停成交限制。估值可能为周频前值或推导数据，未还原实时发布版本。历史模型及阈值经过研究，回放不等于独立样本外业绩。相似行业仍可能集中持仓。</p>
+      </details>
+    </section>
+  </div>
+</main>
+<dialog id="drawer"><div class="bar"><h2 id="title"></h2><button id="close">关闭 ×</button></div><div id="detail"></div></dialog>
+</body></html>

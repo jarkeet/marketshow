@@ -78,7 +78,7 @@
   function renderKpis(res) {
     const sum = res.summary;
     const md = sum.model_distribution || {};
-    $("qs-calib-summary").textContent = `数据截至 ${sum.latest_data_date} · 每日自动按最佳模型巡检 · 近 ${res.lookback_days} 交易日信号窗口`;
+    $("qs-calib-summary").textContent = `数据截至 ${sum.latest_data_date} · 每日自动按预设模型巡检 · 近 ${res.lookback_days} 交易日信号窗口`;
     $("qs-kpi-grid").innerHTML = `
       <div class="qb-kpi-card is-accent">
         <div class="qb-kpi-label">当前活跃 / 全部指数</div>
@@ -103,7 +103,7 @@
       <div class="qb-kpi-card is-clickable" id="qs-kpi-alloc" title="点击查看下方四模型完整指数清单">
         <div class="qb-kpi-label">四模型覆盖分工</div>
         <div class="qb-kpi-value" style="font-size:15px;">A:${md.model_a || 0} · B:${md.model_b || 0} · C:${md.model_c || 0} · D:${md.model_d || 0}</div>
-        <div class="qb-kpi-sub">按历史特征与回测最优匹配 ↓</div>
+        <div class="qb-kpi-sub">按预设名单和样本条件分配 ↓</div>
       </div>
     `;
   }
@@ -220,7 +220,7 @@
         <thead>
           <tr>
             <th>指数</th>
-            <th>分配最佳策略</th>
+            <th>分配预设策略</th>
             <th>当前信号状态</th>
             <th class="num">当前仓位</th>
             <th class="num">本轮浮盈亏</th>
@@ -807,7 +807,7 @@
               return `<td class="num ${pnlClass(val)} ${isBest && k === mk ? "qb-best" : ""}">${fmtPct(val, 2)}${isBest && k === mk ? `<span class="qb-best-badge">★</span>` : ""}</td>`;
             })
             .join("");
-          return `<tr class="${k === mk ? "qb-row-primary" : ""}"><td><strong>${esc(mm.alias)}${k === mk ? "（最佳）" : ""}</strong></td>${cells}</tr>`;
+          return `<tr class="${k === mk ? "qb-row-primary" : ""}"><td><strong>${esc(mm.alias)}${k === mk ? "（预设）" : ""}</strong></td>${cells}</tr>`;
         })
         .join("");
       yearlyWrap.innerHTML = `<table class="qb-table"><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;

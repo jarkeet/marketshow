@@ -23,6 +23,9 @@ from market_index_holdings import load_index_holdings
 from market_index_market import index_market_data
 from market_index_valuation import INDICES, index_valuation_data
 from market_quant_backtest import get_quant_catalog, run_custom_backtest
+from market_quant_radar import get_radar, sync_radar
+from market_radar_view import get_view, refresh as refresh_radar
+import market_radar_jobs as radar_jobs
 from market_quant_signals import get_recent_signals_payload
 from market_etf_history import HistoryBackfill
 from market_etf_monitor import DB_PATH as ETF_DB_PATH
@@ -43,6 +46,10 @@ SITE_ASSETS = {
     "/assets/quant-backtest.js": "text/javascript; charset=utf-8",
     "/assets/quant-signals.css": "text/css; charset=utf-8",
     "/assets/quant-signals.js": "text/javascript; charset=utf-8",
+    "/assets/quant-radar.css": "text/css; charset=utf-8",
+    "/assets/quant-radar.js": "text/javascript; charset=utf-8",
+    "/assets/radar-view.css": "text/css; charset=utf-8",
+    "/assets/radar-view.js": "text/javascript; charset=utf-8",
     "/assets/etf-monitor.js": "text/javascript; charset=utf-8",
     "/assets/etf-evidence.js": "text/javascript; charset=utf-8",
     "/assets/etf-monitor.css": "text/css; charset=utf-8",
@@ -58,6 +65,7 @@ SITE_ASSETS = {
 def site_navigation(active):
     indicator_links = (
         ("fear-greed", "/fear-greed/", "恐惧贪婪指数"),
+        ("memory-spot", "/memory-spot/", "存储现货"),
         ("us-valuation-credit", "/us-valuation-credit/", "美股估值与信用"),
         ("buffett", "/buffett-index/", "巴菲特指数"),
         ("equity-bond", "/equity-bond-spread/", "股债利差"),
@@ -86,7 +94,6 @@ def site_navigation(active):
         + _nav_link("quant-backtest", "/quant-backtest/", "量化回测")
         + _nav_link("etf-monitor", "/etf-monitor/", "汪汪队ETF买盘")
         + _nav_link("financial-tracker", "/financial-tracker/", "财报跟踪")
-        + _nav_link("value-research", "/value-research/", "估值穿透")
         + _nav_link("investor-holdings", "/investor-holdings/", "大师持仓")
     )
     dropdown_script = (
@@ -1045,6 +1052,29 @@ class WatchlistHTTPServer(ThreadingHTTPServer):
         self.watchlist_storage_path = watchlist_storage_path
         self.instance_token = instance_token
         self.etf_monitor_path = ETF_DB_PATH
+        self._radar_worker = None
+        self._radar_check = 0
+        self._radar_enabled = (address[1] != 0 and
+                               dashboard_path.resolve().parent == radar_jobs.ROOT.resolve())
+
+    def service_actions(self):
+        super().service_actions()
+        if not self._radar_enabled or time.monotonic() < self._radar_check:
+            return
+        self._radar_check = time.monotonic() + 30
+        if self._radar_worker is None or not self._radar_worker.is_alive():
+            self._radar_worker = threading.Thread(target=self._check_radar, daemon=True,
+                                                  name="radar-after-close")
+            self._radar_worker.start()
+
+    @staticmethod
+    def _check_radar():
+        try:
+            now = datetime.now(radar_jobs.qb.MARKET_TZ)
+            if radar_jobs.schedule(now, radar_jobs.read_status())[0]:
+                refresh_radar(automatic=True)
+        except Exception:
+            radar_jobs.LOG.exception("Radar background check failed")
 
     def server_close(self):
         self.etf_history.close()
@@ -1079,6 +1109,13 @@ class WatchlistHandler(BaseHTTPRequestHandler):
                 "ok": True,
                 "instance_token": self.server.instance_token,
             })
+            return
+        if path in ("/memory-spot", "/memory-spot/"):
+            self._send_body((TEMPLATE_DIR / "memory-spot.html").read_bytes())
+            return
+        if path == "/api/memory-spot":
+            from market_cfm import snapshot
+            self._send_json(snapshot())
             return
         if path in SITE_ASSETS:
             self._send_body((SITE_ROOT / path.lstrip("/")).read_bytes(), SITE_ASSETS[path])
@@ -1160,6 +1197,45 @@ class WatchlistHandler(BaseHTTPRequestHandler):
         if path in ("/indices", "/indices/") or (detail and detail[1] in INDICES):
             page = (TEMPLATE_DIR / "market_index_valuation.html").read_text(encoding="utf-8")
             self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("indices")).encode("utf-8"))
+            return
+        if path in ("/quant-radar", "/quant-radar/"):
+            page = (TEMPLATE_DIR / "market_radar_view.html").read_text(encoding="utf-8")
+            self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("indices")).encode("utf-8"))
+            return
+        if path in ("/quant-radar/archive", "/quant-radar/archive/"):
+            page = (TEMPLATE_DIR / "market_quant_radar.html").read_text(encoding="utf-8")
+            self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("indices")).encode("utf-8"))
+            return
+        if path == "/api/quant-radar/view/status":
+            self._send_json({"checked": radar_jobs.read_status().get("checked"),
+                             "target": str(radar_jobs.cutoff_day(datetime.now(radar_jobs.qb.MARKET_TZ)))})
+            return
+        if path in ("/api/quant-radar/view", "/api/quant-radar/study", "/api/quant-radar/combinations"):
+            qs = parse_qs(parsed.query)
+            try:
+                payload = get_view(qs.get("date",[None])[0], path.endswith("/study"),
+                                   qs.get("start",["2016-01-01"])[0], qs.get("slug",[""])[0],
+                                   combination=path.endswith("/combinations"))
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+            except Exception as error:
+                self.log_message("Radar view error: %s", error)
+                self._send_json({"error": "无法计算，请检查数据源与缓存"}, 500)
+            else:
+                self._send_json(payload)
+            return
+        if path == "/api/quant-radar":
+            qs = parse_qs(parsed.query)
+            try:
+                payload = get_radar(int(qs.get("start", ["2021"])[0]), float(qs.get("bps", ["2.5"])[0]),
+                                    end=int(qs["end"][0]) if "end" in qs else None)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+            except Exception as error:
+                self.log_message("Radar error: %s", error)
+                self._send_json({"error": "雷达计算失败，请检查行情及估值缓存"}, 500)
+            else:
+                self._send_json(payload)
             return
         if path in ("/quant-backtest", "/quant-backtest/"):
             page = (TEMPLATE_DIR / "market_quant_backtest.html").read_text(encoding="utf-8")
@@ -1302,7 +1378,7 @@ class WatchlistHandler(BaseHTTPRequestHandler):
             return
         if path in ("/value-research", "/value-research/"):
             page = (TEMPLATE_DIR / "market_value_research.html").read_text(encoding="utf-8")
-            self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("value-research")).encode("utf-8"))
+            self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("financial-tracker")).encode("utf-8"))
             return
         if path == "/api/value-research":
             self._send_json(build_research(self.server.dashboard_path.parent))
@@ -1375,6 +1451,16 @@ class WatchlistHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path in ("/api/quant-radar/sync", "/api/quant-radar/view/sync"):
+            if self.headers.get_content_type() != "application/json":
+                self._send_json({"error": "请提交 JSON 请求"}, 415)
+                return
+            try:
+                self._send_json(refresh_radar() if path.endswith("/view/sync") else sync_radar())
+            except Exception as error:
+                self.log_message("Radar sync error: %s", error)
+                self._send_json({"error": "同步中断，请核对各指数数据日期"}, 500)
+            return
         if path == "/api/quant-backtest/run":
             if self.headers.get_content_type() != "application/json":
                 self._send_json({"error": "请提交 JSON 请求"}, 415)

@@ -22,7 +22,7 @@ import pandas as pd
 import requests
 
 from market_index_valuation import (
-    BALANCED_URL,
+    _balanced_valuation_history,
     CACHE as VALUATION_CACHE_PATH,
     CNI_DAILY_URL,
     CSI_URL,
@@ -465,7 +465,10 @@ def _fetch_csi_daily(code: str, start_date: str, end_date: str, cache_path: Path
             timeout=10 if cached is not None else 20,
         )
         resp.raise_for_status()
-        fresh = _parse_csi_rows(resp.json().get("data") or [])
+        rows = resp.json().get("data") or []
+        if any(str(row.get("indexCode") or code) != code for row in rows):
+            raise ValueError("中证返回指数代码不匹配")
+        fresh = _parse_csi_rows(rows)
     except Exception:
         if cached is not None:
             return cached
@@ -702,25 +705,12 @@ def _fetch_balanced_series(slug: str, code: str, metric: str, cache_path: Path, 
         except Exception:
             pass
     if cache_path.exists():
-        raw.update(json.loads(cache_path.read_text(encoding="utf-8")))
+        raw = {**json.loads(cache_path.read_text(encoding="utf-8")), **raw}
     stat_path = cache_path if cache_path.exists() else VALUATION_CACHE_PATH
     latest_d = date.fromisoformat(max(raw)[:10]) if raw else None
     if _is_disk_cache_stale(stat_path, latest_d, force_refresh=force_refresh):
         try:
-            resp = requests.get(
-                BALANCED_URL.format(symbol=code),
-                headers={"User-Agent": USER_AGENT},
-                timeout=10 if raw else 15,
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-            rows = payload.get("data") if isinstance(payload, dict) else payload
-            fresh: dict[str, Any] = {}
-            for item in rows or []:
-                day = str(item.get("date") or "")[:10]
-                val = item.get(metric)
-                if day and val is not None and float(val) > 0:
-                    fresh[day] = float(val)
+            fresh = _balanced_valuation_history({"symbol": code}, metric, datetime.now(MARKET_TZ).date())
             if fresh:
                 raw = {**raw, **fresh}
                 cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -816,9 +806,10 @@ def load_index_dataset(spec: dict[str, Any], *, end_date: date | None = None, fo
         else:
             tc_start = int(spec.get("ohlcv_start_year") or 2014)
             ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv", force_refresh=force_refresh))
-        merged = pd.merge_asof(ohlcv.sort_values("date"), _norm_dates(custom_val).sort_values("date"), on="date", direction="backward")
+        custom_val = _norm_dates(custom_val).sort_values("date")
+        merged = pd.merge_asof(ohlcv.sort_values("date"), custom_val.assign(val_date=custom_val.date), on="date", direction="backward")
         merged = merged.dropna(subset=["val"]).reset_index(drop=True)
-        return merged[["date", "open", "high", "low", "close", "volume", "val"]].sort_values("date").reset_index(drop=True)
+        return merged[["date", "open", "high", "low", "close", "volume", "val", "val_date"]].sort_values("date").reset_index(drop=True)
 
     if val_source == "csi":
         csi_df = _norm_dates(_fetch_csi_daily(spec["code"], spec["csi_start"], end_str, CACHE_DIR / f"csi_{spec['code']}.csv", force_refresh=force_refresh))
@@ -853,7 +844,7 @@ def load_index_dataset(spec: dict[str, Any], *, end_date: date | None = None, fo
             tc_start = int(spec.get("ohlcv_start_year") or 2020)
             ohlcv = _norm_dates(_fetch_tencent_ohlcv(spec["tencent"], tc_start, end.year, CACHE_DIR / f"tencent_{spec['tencent']}.csv", force_refresh=force_refresh))
         bal_df = _norm_dates(_fetch_balanced_series(slug, spec["code"], metric, CACHE_DIR / f"balanced_{spec['code']}_{metric}.json", force_refresh=force_refresh))
-        merged = pd.merge_asof(ohlcv.sort_values("date"), bal_df.sort_values("date"), on="date", direction="backward")
+        merged = pd.merge_asof(ohlcv.sort_values("date"), bal_df.assign(val_date=bal_df.date).sort_values("date"), on="date", direction="backward")
         merged = merged.dropna(subset=[metric]).reset_index(drop=True)
     else:
         if spec.get("ohlcv_source") == "csi":
@@ -891,11 +882,12 @@ def load_index_dataset(spec: dict[str, Any], *, end_date: date | None = None, fo
             ).dropna(subset=["implied_fund"]).reset_index(drop=True)
             merged[metric] = merged["close"] / merged["implied_fund"]
         else:
-            merged = pd.merge_asof(ohlcv.sort_values("date"), dj_df.sort_values("date"), on="date", direction="backward")
+            merged = pd.merge_asof(ohlcv.sort_values("date"), dj_df.assign(val_date=dj_df.date).sort_values("date"), on="date", direction="backward")
             merged = merged.dropna(subset=[metric]).reset_index(drop=True)
 
-    merged = merged.rename(columns={metric: "val"})
-    return merged[["date", "open", "high", "low", "close", "volume", "val"]].sort_values("date").reset_index(drop=True)
+    merged = merged.rename(columns={metric: "val"}).sort_values("date").reset_index(drop=True)
+    columns = ["date", "open", "high", "low", "close", "volume", "val"]
+    return merged[columns + (["val_date"] if "val_date" in merged else [])]
 
 
 def _strict_prior_percentile(series: pd.Series, window: int, min_periods: int = 250) -> pd.Series:

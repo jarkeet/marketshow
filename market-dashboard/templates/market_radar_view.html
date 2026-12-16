@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>机会雷达 · Market Show</title>
+<link rel="stylesheet" href="/assets/market-site.css">
+<link rel="stylesheet" href="/assets/radar-view.css">
+<script src="/assets/radar-view.js" defer></script>
+</head>
+<body>
+<!-- SITE_NAVIGATION -->
+<main>
+<header><div><h1>机会雷达</h1><div id="asof">收盘观察 · 正在读取历史行情…</div></div>
+<div class="tools"><button id="prev" title="前一交易日">‹</button><input id="day" type="date" aria-label="观察日"><button id="next" title="后一交易日">›</button><button id="latest">最新</button><button id="sync" class="solid">同步收盘数据</button></div></header>
+<nav id="tabs"><button data-tab="daily" aria-pressed="true">每日观察</button><button data-tab="quality">数据检查</button><a href="/quant-radar/archive/">旧版实验 ↗</a></nav>
+<div id="notice" role="status"></div>
+<div id="app" hidden>
+<details id="sync-status" hidden>
+<summary id="sync-summary"></summary>
+<div id="sync-info"></div>
+</details>
+<div id="daily">
+<section class="environment">
+<div class="row"><h2>市场环境</h2><span id="coverage"></span></div>
+<div id="regime"></div><p id="summary"></p>
+<div id="cards"></div>
+<div id="explain"></div>
+</section>
+<section class="panel">
+<div class="row"><h2>大级别机会跟踪</h2><span>优先看恐慌窗口 · 后续阶段记录修复进展</span></div>
+<p id="early"></p><div id="phase-list"></div><p id="moves"></p>
+<details><summary>如何分级和退出</summary><p>境内指数按此前750日估值分位的下四分位确定低估线，限制在15%至35%，历史不足250日用25%。低估保留40日，核心情绪不高于20保留20日。两者窗口重叠后最多跟踪60日。</p>
+<p>站上5日线，且从近10日最低收盘反弹达到过去60日日波动的1.5倍（最低1.5%，最高6%），进入初步修复。近10日有广度恢复或20日同组涨幅前1/3，可进入扩散确认。中期上行再确认趋势。跌破修复时的区间低点重置，高位走弱或关键数据不足暂停。允许跳级和回退。阶段越高不表示历史命中率越高。</p>
+<p>广度恢复要求站上20日线的指数比例从近20日低点回升至少20个百分点，低点不高于30%，当前至少40%。跨境单独观察。点击指数查看最近六次阶段记录。</p></details>
+</section><section class="panel">
+<div class="row"><h2>观察清单</h2><span>可重复入选 · 点击名称查看依据</span></div>
+<div id="lists"></div>
+<details><summary>查看入选和退出规则</summary><div id="rules"></div></details>
+</section>
+<section class="panel" id="positions">
+<div class="row"><h2>指数位置 <small id="count"></small></h2>
+<div class="tools"><input id="search" type="search" placeholder="指数名称 / 代码" aria-label="搜索指数">
+<select id="kind" aria-label="资产分类"><option value="">全部分类</option><option>宽基</option><option>行业</option><option>风格</option><option>跨境</option></select>
+<select id="filter" aria-label="观察类型"><option value="">全部状态</option><option value="fav">我的关注</option><option value="repair">低位修复</option><option value="leader">趋势领涨</option><option value="risk">风险升温</option><option value="stale">数据待更新</option></select>
+<select id="sort" aria-label="排序"><option>关注优先</option><option>估值从低到高</option><option>价格位置从低到高</option><option>相对强弱从高到低</option><option>回撤从深到浅</option></select>
+<button id="export">导出</button></div></div>
+<p id="hint"></p>
+<div class="scroll tall"><table><thead><tr><th>指数 / 日期</th><th>当前阶段 / 持续</th><th>观察信号</th><th>收盘价</th><th>估值分位</th><th>250日位置</th><th>距高点</th><th>距20日线</th><th>距120日线</th><th>60日相对</th><th>组内排名</th><th>中期方向</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</div>
+<div id="quality" hidden><section class="panel"><h2>数据与版本</h2><div id="audit"></div></section></div>
+</div>
+<footer>仅作研究观察 · 不发送交易指令　<a href="/quant-backtest/">单模型回测 ↗</a>　<a href="/quant-signals/">策略信号 ↗</a></footer>
+</main>
+<dialog id="drawer"><div class="row"><h2 id="title"></h2><button id="close">关闭 ×</button></div><div id="detail"></div></dialog>
+</body></html>

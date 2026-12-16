@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import requests
 
 from market_index_backtest import (
     CASH_ANNUAL_YIELD,
@@ -901,7 +902,19 @@ def _get_cached_data(slug: str) -> tuple[pd.DataFrame, pd.DataFrame, int]:
         df = _RAW_DF_CACHE.get(slug)
         base_pair = _BASE_FEAT_CACHE.get(slug)
     if df is None:
-        df = load_index_dataset(spec)
+        try:
+            df = load_index_dataset(spec)
+        except requests.HTTPError as exc:
+            if slug != "zzhl" or exc.response is None or exc.response.status_code != 403:
+                raise
+            # Keep the alternate series separate from the official CSI cache.
+            df = load_index_dataset(dict(
+                spec, val_source="danjuan", tencent="sh000922",
+                danjuan_symbol="SH000922", ohlcv_start_year=2011,
+            ))
+            if df.empty:
+                raise ValueError("中证红利官方接口拒绝访问，备用行情与估值无重叠数据") from exc
+            df.attrs["fallback_label"] = "PE-TTM（雪球蛋卷）"
         with _CACHE_LOCK:
             _RAW_DF_CACHE[slug] = df
     if base_pair is None:
@@ -1842,9 +1855,13 @@ def run_custom_backtest(req: dict[str, Any]) -> dict[str, Any]:
     index_results: list[dict[str, Any]] = []
     for slug in selected_slugs:
         spec = SPEC_MAP[slug]
-        _, base_feat, start_idx = _get_cached_data(slug)
+        raw_df, base_feat, start_idx = _get_cached_data(slug)
         feat_arrays = _get_cached_feat_arrays(slug, base_feat, start_idx)
         suf = evaluate_sample_sufficiency(base_feat)
+        fallback = raw_df.attrs.get("fallback_label")
+        if fallback:
+            notice = f"中证官方接口返回 403，改用腾讯行情和{fallback}，数据始于 {raw_df['date'].iloc[0]:%Y-%m-%d}。"
+            suf["warning"] = notice + (suf.get("warning") or "")
 
         bh_curve, _ = _run_cached_single(slug, "benchmark", None, {}, cost_rate, cash_rate)
         bh_full = _summarize_cached(slug, "benchmark", {}, cost_rate, cash_rate, bh_curve, None)
@@ -1887,7 +1904,7 @@ def run_custom_backtest(req: dict[str, Any]) -> dict[str, Any]:
                 "metric": spec["metric"],
                 "group_id": spec["group_id"],
                 "group_category": spec["group_category"],
-                "val_label": spec.get("val_label", ""),
+                "val_label": fallback or spec.get("val_label", ""),
             },
             "active_start": bh_full["start_date"],
             "active_end": bh_full["end_date"],

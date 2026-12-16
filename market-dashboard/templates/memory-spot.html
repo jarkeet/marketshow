@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>存储现货价格走势</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f8;color:#182e42;font:15px/1.6 system-ui,sans-serif}main{max-width:940px;margin:auto;padding:24px 16px}section{margin:14px 0;padding:18px 22px;background:white;border-radius:12px}h1,h2,p{margin:4px 0}h2{font-size:18px}output{display:block;font-size:22px;font-weight:650}svg{width:100%;height:auto;display:block}svg text{font-size:14px;fill:#556779}a{color:#176487}small{color:#526574}
+</style>
+<main><h1>存储现货价格走势</h1><p id="status" role="status">正在读取滚动报价…</p>
+<section id="nand"><h2>Flash · 512Gb TLC</h2><output>读取中…</output><small class="stamp"></small><svg viewBox="0 0 720 185" role="img" aria-label="Flash · 512Gb TLC 日收盘价历史走势"></svg><small>曲线：日收盘价（美元／颗） · <a href="https://www.chinaflashmarket.com/pricecenter/chart/in/100170">数据来源：CFM 闪存市场</a></small></section>
+<section id="dram"><h2>DDR · DDR4 8Gb 3200</h2><output>读取中…</output><small class="stamp"></small><svg viewBox="0 0 720 185" role="img" aria-label="DDR · DDR4 8Gb 3200 本周价历史走势"></svg><small>曲线：本周价（美元／颗） · <a href="https://www.chinaflashmarket.com/price/ews/100221">数据来源：CFM 闪存市场</a></small></section>
+<section><h2>HBM · 暂缺可核实的连续现货源</h2><p>HBM3E 36GB 曾报约 2,100 美元／堆栈（2026-09-01 报道）。此处仅作历史参考。</p><a href="https://www.trendforce.com/news/2026/09/01/news-hbm3e-spot-prices-said-to-be-4-5x-lta-levels-with-samsung-reportedly-locking-70-of-memory-capacity-through-2031/">TrendForce 引述《首尔经济日报》</a></section>
+<small>Flash 工作日更新盘中报价，收盘后绘入日线。DDR 按来源发布的报价周绘线。时间均为北京时间。</small></main>
+<script>
+function draw(spec,points){
+  const section=document.getElementById(spec.id),svg=section.querySelector('svg');
+
+  const date=points.at(-1)[0];
+  svg.replaceChildren();
+  function add(tag,attrs,label,parent=svg){
+    const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
+    if(label!=null) el.textContent=label;
+    parent.append(el);return el;
+  }
+  const times=points.map(p=>Date.parse(p[0])),prices=points.map(p=>p[1]);
+  const low=Math.min(...prices)-0.5, high=Math.max(...prices)+0.5;
+  const x=i=>54+642*(times[i]-times[0])/Math.max(1,times.at(-1)-times[0]);
+  const y=v=>148-128*(v-low)/(high-low);
+  for(let i=0;i<4;i++){
+    const v=low+(high-low)*i/3;
+    add('line',{x1:50,x2:696,y1:y(v),y2:y(v),stroke:'#e1e8ed'});
+    add('text',{x:44,y:y(v)+4,'text-anchor':'end'},v.toFixed(1));
+  }
+  add('polyline',{points:prices.map((v,i)=>x(i)+','+y(v)).join(' '),stroke:spec.color,'stroke-width':2.5,fill:'none'});
+  points.forEach(([day,v],i)=>add('title',{},day+' · $'+v,add('circle',{cx:x(i),cy:y(v),r:3,fill:spec.color})));
+  add('text',{x:50,y:177},points[0][0]);
+  if(points.length>1) add('text',{x:696,y:177,'text-anchor':'end'},date);
+}
+async function refresh(){
+  const status=document.getElementById('status');
+  try{
+    const response=await fetch('/api/memory-spot',{cache:'no-store'});
+    if(!response.ok) throw Error();
+    const data=await response.json();
+    for(const [id,color] of [['nand','#a65e31'],['dram','#196d88']]){
+      const q=data[id],panel=document.getElementById(id);
+      panel.querySelector('output').textContent=q.price!=null?q.price.toFixed(2)+' 美元／颗':'暂无报价';
+      panel.querySelector('.stamp').textContent=(q.updated?'来源报价时间 '+q.updated+'（北京）':'')+(q.error?' · 刷新失败':'');
+      const points=Object.entries(q.rows||{}).sort();
+      if(points.length) draw({id,color},points);
+    }
+    status.textContent='每 5 分钟检查更新';
+  }catch{status.textContent='暂时无法连接报价服务，5 分钟后重试。'}
+}
+if(location.protocol==='file:') location.replace('http://127.0.0.1:8768/memory-spot/');
+else {refresh();setInterval(refresh,300000);}
+</script></html>

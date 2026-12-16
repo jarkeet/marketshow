@@ -258,7 +258,23 @@ function renderList(baseIndices) {
   root.innerHTML = `
     <header class="iv-heading iv-list-heading">
       <div><h1>指数估值</h1><p>指数行情 · 日终估值与长期表现</p></div>
-      <a class="iv-utility" href="/a-share-pe-valuation-report.html">A 股估值回测</a>
+      <div class="iv-list-actions">
+        <a class="feature-link feature-radar" href="/quant-radar/">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="16" r="14"/>
+            <circle cx="16" cy="16" r="8" opacity=".55"/>
+            <path d="M2 16h28M16 2v28" opacity=".32"/>
+            <g class="radar-sweep">
+              <path d="M16 16V2a14 14 0 0 1 12 7Z" fill="currentColor" fill-opacity=".32" stroke="none"/>
+              <path d="M16 16 28 9"/>
+            </g>
+            <circle cx="22" cy="12" r="2" fill="white" stroke="none"/>
+            <circle cx="9" cy="23" r="1.7" fill="currentColor" stroke="none"/>
+          </svg>
+          机会雷达
+        </a>
+        <a class="iv-utility" href="/a-share-pe-valuation-report.html">A 股估值回测</a>
+      </div>
     </header>
     <section class="iv-panel iv-board">
       <div class="iv-table-controls">
