@@ -1,4 +1,4 @@
-"""Regression checks for intraday turnover and the estimated chart bar."""
+"""Regression checks for intraday projections and actual turnover bars."""
 
 from datetime import datetime
 import math
@@ -9,7 +9,7 @@ from xml.etree.ElementTree import fromstring
 import pandas as pd
 
 import market_intraday_sentiment as intraday
-from market_sentiment_dashboard import turnover_bar_chart
+from market_sentiment_dashboard import turnover_axis, turnover_bar_chart
 import market_turnover_projection as projection
 
 
@@ -56,20 +56,42 @@ class TurnoverProjectionTests(unittest.TestCase):
         self.assertEqual(fallback[2:], (0.3, 3))
         self.assertTrue(math.isnan(unavailable[0]))
 
-    def test_projected_bar_stacks_actual_and_remaining_amount(self):
+    def test_turnover_guides_align_with_actual_bars_across_scales(self):
+        for peak in (15000, 56000):
+            with self.subTest(peak=peak):
+                maximum, axis = turnover_axis(pd.Series([peak]), pd.Series([13000]))
+                self.assertGreater(maximum, max(40000, peak))
+                guides = fromstring(axis).findall("line[@class='turnover-guide']")
+                self.assertEqual(len(guides), 3)
+                bars = turnover_bar_chart(
+                    [20000, 30000, 40000], [0] * 3, pd.date_range("2026-12-01", periods=3), maximum,
+                )
+                for guide, bar in zip(guides, fromstring(f"<svg>{bars}</svg>")):
+                    self.assertTrue(guide.get("stroke-dasharray"))
+                    self.assertEqual(guide.get("y1"), guide.get("y2"))
+                    self.assertEqual(guide.get("y1"), bar.get("y"))
+                    self.assertAlmostEqual(float(bar.get("y")) + float(bar.get("height")), 252)
+
+    def test_window_extrema_can_distinguish_bars_with_identical_display_values(self):
+        dates = pd.date_range("2026-12-01", periods=2)
+        markup = turnover_bar_chart([30001.15, 30001.16], [0, 0], dates, 43200)
+        first, second = fromstring(f"<svg>{markup}</svg>")
+        self.assertEqual(first.get("data-chart-value"), second.get("data-chart-value"))
+        self.assertEqual(first.get("height"), second.get("height"))
+        self.assertLess(float(first.get("data-amount-yi")), float(second.get("data-amount-yi")))
+
+    def test_intraday_bar_height_excludes_projected_remainder(self):
         dates = pd.date_range("2026-11-26", periods=2)
         markup = turnover_bar_chart(
             [10000, 20000], [9000, 10000], dates, 22000,
             estimated_date=dates[-1], actual_amount=8000, previous_same_time_amount=7000,
         )
-        history, actual, estimate = fromstring(f"<svg>{markup}</svg>")
+        history, actual = fromstring(f"<svg>{markup}</svg>")
         self.assertEqual(history.get("data-chart-series"), "日成交额")
         self.assertEqual(actual.get("data-chart-value"), "0.80万亿元")
+        self.assertIn("turnover-bar-actual", actual.get("class"))
         self.assertIn("turnover-bar-up", actual.get("class"))
-        self.assertEqual(estimate.get("data-chart-value"), "2.00万亿元")
-        self.assertEqual(estimate.get("data-chart-extra"), "预计剩余 1.20万亿元")
-        self.assertEqual(actual.get("x"), estimate.get("x"))
-        self.assertAlmostEqual(float(actual.get("y")), float(estimate.get("y")) + float(estimate.get("height")), places=2)
+        self.assertAlmostEqual(float(actual.get("height")) / float(history.get("height")), .8, places=3)
 
     def test_chart_keeps_actual_bar_when_forecast_is_missing_or_below_actual(self):
         dates = pd.date_range("2026-11-26", periods=2)

@@ -1,4 +1,4 @@
-"""个股近 3 年财报跟踪（支持港股与 A 股）：年报/中报/季报采集、单季拆分、同环比计算与业绩分析。"""
+"""个股近 3 年财报跟踪（支持港股、美股与 A 股）：年报/中报/季报采集、单季拆分、同环比计算与业绩分析。"""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -65,6 +65,9 @@ BUILTIN_ALIASES: dict[str, tuple[str, str, str]] = {
     "苹果": ("AAPL.O", "苹果 (AAPL)", "US"),
     "NVDA": ("NVDA.O", "英伟达 (NVDA)", "US"),
     "英伟达": ("NVDA.O", "英伟达 (NVDA)", "US"),
+    "MU": ("MU.O", "美光科技 (MU)", "US"),
+    "美光": ("MU.O", "美光科技 (MU)", "US"),
+    "美光科技": ("MU.O", "美光科技 (MU)", "US"),
     "TSLA": ("TSLA.O", "特斯拉 (TSLA)", "US"),
     "特斯拉": ("TSLA.O", "特斯拉 (TSLA)", "US"),
     "MSFT": ("MSFT.O", "微软 (MSFT)", "US"),
@@ -150,10 +153,11 @@ def _round2(val: float | None) -> float | None:
     return round(val, 2) if val is not None and math.isfinite(val) else None
 
 
-def _em_get(report_name: str, filter_expr: str, columns: str = "ALL", page_size: int = 500) -> list[dict]:
+def _em_get(report_name: str, filter_expr: str, columns: str = "ALL", page_size: int = 500,
+            *, max_pages: int = 6, strict: bool = False) -> list[dict]:
     rows: list[dict] = []
     page = 1
-    while page <= 6:
+    while page <= max_pages:
         params = {
             "reportName": report_name,
             "columns": columns,
@@ -174,6 +178,13 @@ def _em_get(report_name: str, filter_expr: str, columns: str = "ALL", page_size:
                 if attempt == 2:
                     raise
                 time.sleep(0.5 * (attempt + 1))
+        if strict:
+            if isinstance(payload, dict) and str(payload.get("code")) == "9201":
+                break  # 东财明确返回空数据
+            if (not isinstance(payload, dict) or payload.get("success") is False
+                    or not isinstance(payload.get("result"), dict)
+                    or not isinstance(payload["result"].get("data"), list)):
+                raise ValueError("财报接口响应异常")
         result = (payload or {}).get("result") or {}
         batch = result.get("data") or []
         if not batch:
@@ -186,8 +197,33 @@ def _em_get(report_name: str, filter_expr: str, columns: str = "ALL", page_size:
     return rows
 
 
+def _resolve_us_symbol(symbol: str) -> tuple[str, str, str]:
+    # 用最新财报的完整代码，避免依赖联想结果排序或猜测交易所。
+    for suffix in ("O", "N", "A"):
+        code = f"{symbol}.{suffix}"
+        cached = _CACHE.get(code)
+        if cached and time.time() - cached[0] < _CACHE_TTL_SECONDS:
+            return code, cached[1]["name"], "US"
+    try:
+        rows = _em_get(
+            "RPT_USF10_FN_INCOME", f'(SECURITY_CODE="{symbol}")',
+            columns="SECUCODE,SECURITY_CODE,SECURITY_NAME_ABBR,REPORT_DATE",
+            page_size=1, max_pages=1, strict=True,
+        )
+    except (requests.RequestException, ValueError) as exc:
+        raise ValueError(f"美股财报接口暂不可用，无法查询 {symbol}，请稍后重试") from exc
+    if not rows:
+        raise ValueError(f"未查到美股 {symbol} 的财报，请核对代码或确认数据源是否覆盖该标的")
+    row = rows[0]
+    code = str(row.get("SECUCODE") or "").strip().upper()
+    if code not in (f"{symbol}.O", f"{symbol}.N", f"{symbol}.A"):
+        raise ValueError(f"财报接口返回的美股代码与 {symbol} 不匹配，请核对完整代码")
+    name = str(row.get("SECURITY_NAME_ABBR") or "").strip()
+    return code, f"{name} ({symbol})" if name else symbol, "US"
+
+
 def resolve_stock(query: str) -> tuple[str, str, str]:
-    """将用户输入的代码或名称解析为 (secucode, name, market['A'|'HK'])。"""
+    """将用户输入的代码或名称解析为 (secucode, name, market['A'|'HK'|'US'])。"""
     raw = (query or "").strip()
     if not raw:
         raise ValueError("请输入股票代码或公司名称，例如：小米集团、01810、600519")
@@ -210,13 +246,16 @@ def resolve_stock(query: str) -> tuple[str, str, str]:
         secucode = f"{m_a.group(1)}.{m_a.group(2)}"
         return secucode, _lookup_name_via_suggest(m_a.group(1), "A") or secucode, "A"
 
-    m_us = re.fullmatch(r"([A-Z]{1,6})\.(O|N|A|US)", upper)
+    m_us = re.fullmatch(r"([A-Z][A-Z0-9]{0,9})(?:\.(O|N|A|US))?", upper)
     if m_us:
         sym, sfx = m_us.group(1), m_us.group(2)
-        if sfx != "US":
+        known = BUILTIN_ALIASES.get(sym)
+        if known and known[2] == "US" and (sfx in (None, "US") or known[0] == upper):
+            return known
+        if sfx and sfx != "US":
             secucode = f"{sym}.{sfx}"
             return secucode, _lookup_name_via_suggest(sym, "US") or secucode, "US"
-        raw = sym
+        return _resolve_us_symbol(sym)
 
     # 纯 5 位数字 -> 港股；纯 6 位数字 -> A 股
     if re.fullmatch(r"\d{5}", raw):
@@ -1289,15 +1328,21 @@ def _build_wrapup_sections(
         latest_dates = [p["report_date"] for p in reversed(recent_periods) if p["report_date"] in by_date]
         if not latest_dates:
             return []
-        top_items = [x["item"] for x in sorted(by_date[latest_dates[0]], key=lambda r: r["revenue"] or 0, reverse=True)[:4]]
+        dates = latest_dates if market == "US" and include_gp else latest_dates[:1]
+        top_items = list(dict.fromkeys(
+            x["item"] for dt in dates
+            for x in sorted(by_date[dt], key=lambda r: r["revenue"] or 0, reverse=True)
+        ))
+        if market != "US" or not include_gp:
+            top_items = top_items[:4]
         rows_out = []
         for item_name in top_items:
-            rev_vals, pct_vals, gp_vals, gm_vals = [], [], [], []
+            rev_vals, pct_vals, gm_vals, om_vals = [], [], [], []
             for p in recent_periods:
                 rec = next((x for x in by_date.get(p["report_date"], []) if x["item"] == item_name), None)
                 rev_vals.append(rec["revenue"] if rec else None)
                 pct_vals.append(rec["pct_of_revenue"] if rec else None)
-                gp_vals.append(rec["gross_profit"] if rec else None)
+                om_vals.append(rec.get("operating_margin") if rec else None)
                 gm_vals.append(rec["gross_margin"] if rec else None)
             cur_rec = next((x for x in by_date.get(selected["report_date"], []) if x["item"] == item_name), None)
             yoy_rec = next((x for x in by_date.get(yoy_period["report_date"], []) if x["item"] == item_name), None) if yoy_period else None
@@ -1325,15 +1370,17 @@ def _build_wrapup_sections(
                     "qoq_summary": None,
                 }
             )
-            if include_gp and any(v is not None for v in gm_vals):
+            for label, values in (("毛利率 (Gross Margin%)", gm_vals), ("营业利润率 (Operating Margin%)", om_vals)):
+                if not include_gp or not any(v is not None for v in values):
+                    continue
                 rows_out.append(
                     {
-                        "label": "毛利率 (Gross Margin%)",
+                        "label": label,
                         "kind": "sub_pct",
                         "unit": "%",
                         "bold": False,
                         "sub": True,
-                        "values": gm_vals,
+                        "values": values,
                         "yoy_summary": None,
                         "qoq_summary": None,
                     }
@@ -1350,6 +1397,29 @@ def _build_wrapup_sections(
         sections.append({"group": "Region", "group_cn": "分地区" + reg_suffix, "rows": reg_rows})
 
     return {"columns": columns, "sections": sections}
+
+
+def _validated_us_segments(periods, by_date):
+    """仅展示与当期合并营收相符的拆分。小额正差单列，不摊入业务分部。"""
+    result = {}
+    for period in periods:
+        date = period["report_date"]
+        revenue = period["metrics"].get("revenue")
+        rows = by_date.get(date) or []
+        if not revenue or revenue <= 0 or len(rows) < 2:
+            continue
+        if len({x["item"] for x in rows}) != len(rows) or any(not x.get("revenue") or x["revenue"] < 0 for x in rows):
+            continue
+        gap = round(revenue - sum(x["revenue"] for x in rows), 2)
+        if gap < -0.005 * len(rows) or gap > max(0.005 * len(rows), revenue * 0.01):
+            continue
+        items = [dict(x) for x in rows]
+        if gap > 0:
+            items.append({"item": "未分配差额", "revenue": gap, "gross_profit": None, "gross_margin": None})
+        for item in items:
+            item["pct_of_revenue"] = round(item["revenue"] / revenue * 100, 2)
+        result[date] = items
+    return result
 
 
 def _lookup_seg_for_date(
@@ -1403,6 +1473,7 @@ def _synthesize_cumulative_segments(
     cum_list: list[dict[str, Any]],
     q_seg_by_date: dict[str, list[dict[str, Any]]],
     annual_seg_by_date: dict[str, list[dict[str, Any]]] | None = None,
+    *, strict: bool = False,
 ) -> dict[str, list[dict[str, Any]]]:
     """根据已有的单季分业务收入（Q1/Q2/Q3/Q4），自动按同财年累加合成累计报告期（3M/6M/9M/12M）分业务构成。"""
     out: dict[str, list[dict[str, Any]]] = dict(annual_seg_by_date or {})
@@ -1455,6 +1526,7 @@ def _synthesize_cumulative_segments(
             agg_rev: dict[str, float] = {}
             agg_gp: dict[str, float] = {}
             gp_count: dict[str, int] = {}
+            op_values: dict[str, list[float]] = {}
             all_ok = True
             for qp in window:
                 q_rev = qp["metrics"].get("revenue")
@@ -1466,22 +1538,30 @@ def _synthesize_cumulative_segments(
                     all_ok = False
                     break
                 raw_list = q_seg_by_date.get(qp["report_date"]) or []
-                gp_map = {str(x.get("item") or "").strip(): x.get("gross_profit") for x in raw_list}
+                raw_map = {str(x.get("item") or "").strip(): x for x in raw_list}
+                if strict and agg_rev and set(raw_map) != set(agg_rev):
+                    all_ok = False
+                    break
                 for s in q_segs:
                     nm = s["name"]
                     agg_rev[nm] = agg_rev.get(nm, 0.0) + float(s["revenue"])
-                    gpv = gp_map.get(nm)
+                    op = raw_map.get(nm, {}).get("operating_profit")
+                    if op is not None:
+                        op_values.setdefault(nm, []).append(op)
+                    gpv = raw_map.get(nm, {}).get("gross_profit")
                     if gpv is not None:
                         agg_gp[nm] = agg_gp.get(nm, 0.0) + float(gpv)
                         gp_count[nm] = gp_count.get(nm, 0) + 1
             if not all_ok or len(agg_rev) < 2:
                 continue
             tot_seg = sum(agg_rev.values())
-            if not (0.75 * c_rev <= tot_seg <= 1.25 * c_rev):
+            tolerance = 0.01 if strict else 0.25
+            if abs(tot_seg - c_rev) > tolerance * c_rev:
                 continue
             items_out: list[dict[str, Any]] = []
             for nm, rv in sorted(agg_rev.items(), key=lambda kv: kv[1], reverse=True):
                 gpv = agg_gp.get(nm) if gp_count.get(nm) == len(window) else None
+                ops = op_values.get(nm, [])
                 items_out.append(
                     {
                         "item": nm,
@@ -1489,6 +1569,7 @@ def _synthesize_cumulative_segments(
                         "pct_of_revenue": _round2(rv / c_rev * 100.0),
                         "gross_profit": _round2(gpv) if gpv is not None else None,
                         "gross_margin": _round2(gpv / rv * 100.0) if (gpv is not None and rv > 0) else None,
+                        "operating_margin": _round2(sum(ops) / rv * 100) if len(ops) == len(window) else None,
                     }
                 )
             matched_items = items_out
@@ -2015,13 +2096,19 @@ def build_financial_tracker_payload(
             if p["metrics"].get("free_cash_flow") is None and ocf is not None and cap is not None:
                 p["metrics"]["free_cash_flow"] = _round2(ocf - cap)
 
+        if market == "US":
+            seg_by_date = _validated_us_segments(quarters, seg_by_date)
+            annual_seg_by_date = _validated_us_segments(cum_list, annual_seg_by_date)
         if market in ("HK", "US") and seg_by_date:
             annual_seg_by_date = _synthesize_cumulative_segments(
                 quarters,
                 cum_list,
                 seg_by_date,
                 annual_seg_by_date,
+                strict=market == "US",
             )
+            if market == "US":
+                annual_seg_by_date = _validated_us_segments(cum_list, annual_seg_by_date)
 
         base_data = {
             "secucode": secucode,

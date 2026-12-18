@@ -19,6 +19,8 @@ CNN_PAGE = "https://www.cnn.com/markets/fear-and-greed"
 CNN_API = "https://production.dataviz.cnn.io/index/fearandgreed/graphdata/2021-02-01"
 MIRROR_PAGE = "https://github.com/whit3rabbit/fear-greed-data"
 MIRROR_CSV = "https://raw.githubusercontent.com/whit3rabbit/fear-greed-data/main/datasets/cnn_fear_greed.csv"
+FNG_CSV = "https://raw.githubusercontent.com/edwardchin811227/cnnfear-and-greed-index/HEAD/data/fng.csv"
+SOURCE_NAMES = {"cnn": "CNN 官方接口", "mirror": "whit3rabbit 公开镜像", "fng": "edwardchin811227 公开镜像"}
 YAHOO_PAGE = "https://finance.yahoo.com/quote/%5EGSPC/history/"
 YAHOO_API = "https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC"
 DEFAULT_CACHE = Path("market_cnn_fear_greed_cache.json")
@@ -56,6 +58,7 @@ def normalize_cnn_rows(rows: list[dict], end_date: str) -> list[dict]:
 
 
 def fetch_cnn(end_date: str) -> tuple[list[dict], str]:
+    best = []
     try:
         response = requests.get(CNN_API, headers=HEADERS, timeout=15)
         response.raise_for_status()
@@ -63,14 +66,38 @@ def fetch_cnn(end_date: str) -> tuple[list[dict], str]:
         # CNN的x是UTC日历桶，直接读取UTC日期，避免美东转换使历史日期前移。
         rows = [dict(date=datetime.fromtimestamp(p["x"] / 1000, timezone.utc).date().isoformat(),
                      score=p["y"], rating=p["rating"], source="cnn") for p in data]
-        return normalize_cnn_rows(rows, end_date), ""
+        best = normalize_cnn_rows(rows, end_date)
     except (requests.RequestException, ValueError, KeyError, TypeError):
-        response = requests.get(MIRROR_CSV, headers=HEADERS, timeout=20)
-        response.raise_for_status()
-        frame = pd.read_csv(StringIO(response.text))
-        rows = [dict(date=p["Date"], score=p["Fear Greed"], rating=p["Rating"], source="mirror")
-                for p in frame.to_dict("records")]
-        return normalize_cnn_rows(rows, end_date), "CNN 官方直连暂不可用，当前通过公开镜像读取 CNN 原始分数与评级。"
+        pass
+    # 同一交易日优先官方，其次保留高精度镜像。更新更晚的快照可修订前一交易日的临时值。
+    for source, url, fields in (
+        ("mirror", MIRROR_CSV, ("Date", "Fear Greed", "Rating")),
+        ("fng", FNG_CSV, ("date", "value", "classification")),
+    ):
+        if best and best[-1]["date"] == end_date:
+            break
+        try:
+            response = requests.get(url, headers=HEADERS, timeout=12)
+            response.raise_for_status()
+            frame = pd.read_csv(StringIO(response.text))
+            rows = normalize_cnn_rows([
+                dict(date=day, score=score, rating=rating, source=source)
+                for day, score, rating in frame[list(fields)].itertuples(index=False, name=None)
+            ], end_date)
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            continue
+        if not best:
+            best = rows
+        elif rows[-1]["date"] > best[-1]["date"]:
+            # 仅替换旧快照尾日及之后的记录，保留较早的历史精度。
+            cutoff = best[-1]["date"]
+            if any(r["date"] == cutoff for r in rows):
+                best.pop()
+            best.extend(r for r in rows if r["date"] >= cutoff)
+    if not best:
+        raise ValueError("CNN 官方接口及两个公开镜像均未返回有效记录")
+    source = best[-1]["source"]
+    return best, "" if source == "cnn" else f"最新记录来自 {SOURCE_NAMES[source]}，采用 CNN 发布的分数和评级。"
 
 
 def fetch_sp500(end_date: str) -> list[dict]:
@@ -111,24 +138,36 @@ def load_cnn_market_data(cache_path: Path = DEFAULT_CACHE, *, force: bool = Fals
     except (OSError, ValueError):
         pass
     stamp = now.isoformat()
-    for key, fetch in (("cnn", fetch_cnn), ("sp500", fetch_sp500)):
+    changed = False
+    for key, fetch in (("sp500", fetch_sp500), ("cnn", fetch_cnn)):
         previous = snapshot.get(key, {})
         try:
             age = (now - datetime.fromisoformat(previous["attempted_at"])).total_seconds()
         except (KeyError, TypeError, ValueError):
             age = float("inf")
-        if not force and 0 <= age < 3600:
+        price_rows = snapshot.get("sp500", {}).get("rows", [])
+        latest_price = next((r["date"] for r in reversed(price_rows)
+                             if r["date"] <= end_date and r["close"] is not None), "")
+        last_day = next((r["date"] for r in reversed(previous.get("rows", [])) if r["date"] <= end_date), "")
+        lagging = key == "cnn" and last_day < latest_price
+        ttl = 600 if lagging or previous.get("failed") else 3600
+        if not force and 0 <= age < ttl and completed_day(datetime.fromisoformat(previous["attempted_at"])) == end_date:
             continue
+        changed = True
         try:
             fetched = fetch(end_date)
             rows, notice = fetched if key == "cnn" else (fetched, "")
             merged = {r["date"]: r for r in previous.get("rows", [])}
+            if key == "cnn" and last_day > rows[-1]["date"]:
+                raise ValueError("CNN 上游数据早于本地缓存")
             merged.update({r["date"]: r for r in rows})
             snapshot[key] = dict(rows=[merged[d] for d in sorted(merged)],
                                  attempted_at=stamp, retrieved_at=stamp, notice=notice, failed=False)
         except (requests.RequestException, ValueError, KeyError, TypeError, IndexError) as error:
             print(f"{key} refresh failed: {error}", flush=True)
             snapshot[key] = dict(previous, attempted_at=stamp, failed=True)
+    if not changed:
+        return market_payload(snapshot, end_date)
     snapshot["version"] = 1
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=cache_path.parent,
@@ -176,8 +215,10 @@ def render_cnn_panel(payload: dict) -> str:
     delta = f'{payload["fg"][-1] - payload["fg"][-2]:+.2f} 分' if len(dates) > 1 else "--"
     close = payload["sp500"][-1] if has_data else None
     close_text = f"{close:,.2f}" if close is not None else "--"
-    source = "CNN Business 官方接口" if has_data and payload["sources"][-1] == "cnn" else "CNN Business · 公开镜像"
+    source = SOURCE_NAMES.get(payload["sources"][-1], "公开镜像") if has_data else "--"
     notices = [cnn.get("notice", "")]
+    price_date = payload.get("last_price_day") or ""
+    pending = f'<small>待更新至 {price_date[5:]}</small>' if has_data and dates[-1] < price_date else ""
     if cnn.get("failed"):
         notices.append("本次 CNN 数据更新失败，显示最近成功缓存。" if has_data else "CNN 数据暂未获取成功，稍后刷新页面生成任务可重试。")
     if price_meta.get("failed"):
@@ -204,6 +245,10 @@ def render_cnn_panel(payload: dict) -> str:
                     f'<td>{payload["ratings"][i]}</td><td class="num">{price_text}</td></tr>')
     chart = f'''<section>
       <div class="fg-section-head"><h2>CNN 恐慌贪婪指数与标普 500</h2>
+        <div class="fg-cnn-latest" aria-live="polite">
+          <small>最新</small><strong class="{css}">{score}</strong><span class="fg-badge {css}">{rating}</span>
+          <small>{dates[-1]} 美东</small>{pending}
+        </div>
         <div class="fg-toolbar"><div class="fg-btn-group" role="group" aria-label="美股时间区间">{ranges}</div>
         <button type="button" class="fg-action-btn" data-chart-reset hidden>重置视图</button></div></div>
       <div class="fg-toolbar"><span class="fg-range-text" data-chart-range></span></div>
@@ -236,7 +281,7 @@ def render_cnn_panel(payload: dict) -> str:
         <span><i style="background:#c81e1e"></i>75–100 极度贪婪</span>
       </div>
     </section>''' if len(dates) >= 2 else '<section><p>美股历史数据暂未就绪。</p></section>'
-    return f'''<div id="fg-panel-us" role="tabpanel" aria-labelledby="fg-tab-us" hidden>
+    return f'''<div id="fg-panel-us" role="tabpanel" aria-labelledby="fg-tab-us" data-price-date="{price_date}" hidden>
     <div class="fg-top-bar"><div><h1>美股 CNN Business 恐慌贪婪指数</h1>
     <p class="sub">CNN 原始分数与评级 · 日频历史自 {dates[0] if has_data else START_DATE} 起 · 美东交易日</p></div></div>
     <div class="fg-kpis">
@@ -265,9 +310,9 @@ def render_cnn_panel(payload: dict) -> str:
       <div class="fg-us-chart-scroll"><table><thead><tr><th>日期</th><th class="num">CNN 分数</th><th>CNN 原始评级</th><th class="num">标普 500 收盘</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></section>
     <section class="fg-method-body fg-us-sources"><h2>数据来源与更新时间</h2>
       <p>恐慌贪婪指数由 <a href="{CNN_PAGE}" target="_blank" rel="noopener noreferrer">CNN Business</a> 发布，分数和评级沿用原始记录。
-      优先取自 <a href="{CNN_API}" target="_blank" rel="noopener noreferrer">CNN 数据接口</a>，备用渠道为 <a href="{MIRROR_PAGE}" target="_blank" rel="noopener noreferrer">whit3rabbit/fear-greed-data 公开镜像</a>。
-      当前历史使用渠道 {('、'.join('CNN 官方接口' if s == 'cnn' else '公开镜像' for s in sorted(set(payload.get('sources', []))))) or '尚无数据'}。
+      优先取自 <a href="{CNN_API}" target="_blank" rel="noopener noreferrer">CNN 数据接口</a>，备用渠道为 <a href="{MIRROR_PAGE}" target="_blank" rel="noopener noreferrer">whit3rabbit</a> 和 <a href="{FNG_CSV}" target="_blank" rel="noopener noreferrer">edwardchin811227</a> 两个公开镜像。
+      当前历史使用渠道 {('、'.join(SOURCE_NAMES.get(s, '公开镜像') for s in sorted(set(payload.get('sources', []))))) or '尚无数据'}。
       镜像的 2021-02-01 起数据保留 CNN 原始评级。CNN 最近成功取数时间为 {_retrieved_text(cnn)}。</p>
       <p>标普 500 点位来自 <a href="{YAHOO_PAGE}" target="_blank" rel="noopener noreferrer">Yahoo Finance（^GSPC）</a> 的指数日线收盘字段，最近成功取数时间为 {_retrieved_text(price_meta)}。</p>
-      <p>两条曲线按美股交易日对齐，当日美东 16 点以前的盘中数据暂不纳入历史图。缺失点位留空。页面显示数据所属日期与取数时间，重启仪表盘时更新数据，成功缓存一小时内复用。</p>
+      <p>按美东交易日对齐，16 点以前不纳入当天数据。打开美股页时检查更新，页面可见期间每 10 分钟检查一次。正常缓存 1 小时，CNN 落后于标普收盘日时缩短至 10 分钟。镜像发布时间可能延迟。</p>
     </section></div>'''

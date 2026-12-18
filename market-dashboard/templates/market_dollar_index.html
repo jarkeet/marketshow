@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>美元指数 DXY · 市场指标 · Market Show</title>
+  <link rel="stylesheet" href="/assets/market-site.css">
+  <link rel="stylesheet" href="/assets/dollar-index.css">
+  <script defer src="/assets/dollar-index.js"></script>
+</head>
+<body>
+<main>
+  <!-- SITE_NAVIGATION -->
+  <header>
+    <div><h1>美元指数 <span>DXY</span></h1><p>美元相对六种主要货币的强弱 · ICE U.S. Dollar Index</p></div>
+    <a href="#guide">如何看懂美元与港美股的关系 ↓</a>
+  </header>
+  <section class="panel" aria-label="美元指数历史行情">
+    <div class="overview">
+      <div class="quote">
+        <span>美元指数最新报价 · 日涨跌</span>
+        <div><strong id="price">—</strong> <b id="change"></b></div>
+        <small id="time">正在获取行情…</small>
+      </div>
+      <div><span>DXY 区间涨跌</span><b id="return">—</b><small id="period"></small></div>
+      <div><span>DXY 区间最高</span><b id="max">—</b><small id="maxDay"></small></div>
+      <div><span>DXY 区间最低</span><b id="min">—</b><small id="minDay"></small></div>
+    </div>
+    <div id="status" role="status"></div>
+    <div class="controls">
+      <div class="legend">
+        <span class="series dxy">美元指数</span>
+        <label class="sp"><input type="checkbox" value="sp">标普500</label>
+        <label class="hsi"><input type="checkbox" value="hsi">恒生指数</label>
+      </div>
+      <div id="ranges" role="group" aria-label="走势图时间范围">
+        <button data-months="1">近1月</button><button data-months="3">近3月</button>
+        <button data-months="6">近6月</button><button data-months="0">今年以来</button>
+        <button data-months="12" aria-pressed="true">近1年</button><button data-months="36">近3年</button>
+        <button data-months="60">近5年</button><button data-months="120">近10年</button>
+      </div>
+    </div>
+    <div id="plot">
+      <canvas id="chart" tabindex="0" role="img" aria-label="美元指数日线，使用左右方向键查看每日数据"></canvas>
+      <div id="tip" hidden></div>
+      <p id="empty">正在加载日线…</p>
+    </div>
+    <div class="below">
+      <span id="scale">纵轴单位为指数点，勾选股指可对比区间涨跌幅。</span>
+      <span>滚轮缩放 · 按住拖动 · 双击恢复近 1 年</span>
+    </div>
+    <p id="analysis" hidden></p>
+    <p class="source">行情来自 <a href="https://finance.yahoo.com/quote/DX-Y.NYB/" target="_blank" rel="noopener">Yahoo Finance · DX-Y.NYB</a>，每 5 分钟检查更新，报价可能延迟。日线按当地交易日标注，盘中数值会变动。区间高低按日线点位统计。</p>
+  </section>
+  <section id="guide">
+    <h2>美元指数怎么看？</h2>
+    <div class="guide-grid">
+      <article>
+        <h3>先看美元相对谁走强</h3>
+        <p>DXY 用固定权重对六组汇率做几何加权。指数上升，表示美元相对这组货币整体走强。欧元权重超过一半，欧元单独走弱也能推高 DXY。<b>人民币和港元都不在篮子里。</b></p>
+        <div class="basket" aria-hidden="true">
+          <i style="flex:57.6"></i><i style="flex:13.6"></i><i style="flex:11.9"></i><i style="flex:9.1"></i><i style="flex:4.2"></i><i style="flex:3.6"></i>
+        </div>
+        <div class="weights">
+          <span>欧元 57.6%</span><span>日元 13.6%</span><span>英镑 11.9%</span>
+          <span>加元 9.1%</span><span>瑞典克朗 4.2%</span><span>瑞郎 3.6%</span>
+        </div>
+      </article>
+      <article>
+        <h3>再看幅度和原因</h3>
+        <p>1973 年 3 月的基准值为 100。比如从 100 涨到 105，美元对这篮子货币走强了 5%。<b>100 只是基准点</b>，跨过它无法判断美元是否高估。</p>
+        <p>先切换近 3 月和近 1 年，判断近期变化在长期走势中的位置。再对照美债收益率和风险情绪，区分美国增长更强、利率预期上升或资金避险等不同原因。</p>
+        <a href="/us-valuation-credit/">查看美股估值与信用 →</a>
+      </article>
+    </div>
+    <h2>美元走强，港股和美股会怎样？</h2>
+    <div class="guide-grid">
+      <article class="hsi">
+        <h3 class="series">港股 · 最直接的“跷跷板”（美元强 → 港股弱）</h3>
+        <p><b>估值端（分母）</b>：联系汇率制下香港需跟随美联储调息。强美元往往伴随美债利率上行与全球流动性收紧，外资回流美元资产，直接压制港股流动性与估值。</p>
+        <p><b>盈利端（分子）</b>：港股核心权重多在内地赚人民币、以港元（准美元）计价。美元走强、人民币相对贬值时，财报盈利在美元/港元口径下被动缩水，进一步压低外资买入意愿。</p>
+      </article>
+      <article class="sp">
+        <h3 class="series">美股 · 取决于“为什么强”</h3>
+        <p><b>看驱动逻辑</b>：美国经济强劲吸引全球资金涌入时，呈现<b>强美元 + 强美股</b>；若是高通胀激进加息杀估值，或全球危机避险抢购美元现金，则形成<b>强美元 + 弱美股</b>。</p>
+        <p><b>汇兑逆风</b>：标普 500 近 40% 营收来自海外（大型科技股更高）。美元短期暴涨会导致海外收入折算回美元时产生汇兑损失，直接拖累 EPS 增速。</p>
+      </article>
+      <article>
+        <h3>A 股 · 间接传导与板块分化</h3>
+        <p><b>宏观与外资</b>：强美元加大人民币贬值压力，既掣肘国内降息降准等宽松空间，也易引发外资（如北向资金）净流出，压制外资重仓的核心资产、消费白马与成长股。</p>
+        <p><b>板块分化</b>：并非全面利空。<b>出口链</b>（家电、纺织、机械、部分消费电子）赚美元、花人民币，受益于汇兑收益；<b>航空、造纸</b>等依赖美元原材料或高美元债的行业则受损。</p>
+      </article>
+      <article>
+        <h3>观察要点 · 结合 10 年期美债收益率</h3>
+        <p>单看美元指数容易误判，通常需将 <b>DXY 与 10 年期美债收益率</b>结合观察，综合判断全球资金成本与风险偏好变化。</p>
+        <p>两者<b>同步飙升</b>，意味无风险利率与资金成本齐升，对港股、A 股成长板块及美股高估值科技股形成最直接的估值压制；两者<b>见顶回落</b>时，往往是非美资产（尤其是港股和新兴市场）估值修复的重要窗口。</p>
+      </article>
+    </div>
+  </section>
+  <footer>延伸阅读
+    <a href="https://www.ice.com/publicdocs/futures_us/ICE_Dollar_Index_FAQ.pdf" target="_blank" rel="noopener">ICE 美元指数说明</a>
+    <a href="https://www.hkma.gov.hk/chi/key-functions/money/linked-exchange-rate-system/how-does-the-lers-work/" target="_blank" rel="noopener">香港金管局联系汇率机制</a>
+    <a href="https://www.federalreserve.gov/monetarypolicy/files/FOMC20150429tealbooka20150422.pdf#page=57" target="_blank" rel="noopener">美联储关于美元与企业利润的分析</a>
+  </footer>
+</main>
+</body>
+</html>

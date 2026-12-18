@@ -26,6 +26,8 @@ from market_quant_backtest import get_quant_catalog, run_custom_backtest
 from market_quant_radar import get_radar, sync_radar
 from market_radar_view import get_view, refresh as refresh_radar
 import market_radar_jobs as radar_jobs
+import market_qdii
+import market_dollar_index
 from market_quant_signals import get_recent_signals_payload
 from market_etf_history import HistoryBackfill
 from market_etf_monitor import DB_PATH as ETF_DB_PATH
@@ -42,6 +44,10 @@ TEMPLATE_DIR = SITE_ROOT / "templates"
 SITE_ASSETS = {
     "/assets/market-site.css": "text/css; charset=utf-8",
     "/assets/index-valuation.js": "text/javascript; charset=utf-8",
+    "/assets/qdii.js": "text/javascript; charset=utf-8",
+    "/assets/qdii.css": "text/css; charset=utf-8",
+    "/assets/dollar-index.js": "text/javascript; charset=utf-8",
+    "/assets/dollar-index.css": "text/css; charset=utf-8",
     "/assets/quant-backtest.css": "text/css; charset=utf-8",
     "/assets/quant-backtest.js": "text/javascript; charset=utf-8",
     "/assets/quant-signals.css": "text/css; charset=utf-8",
@@ -65,11 +71,12 @@ SITE_ASSETS = {
 def site_navigation(active):
     indicator_links = (
         ("fear-greed", "/fear-greed/", "恐惧贪婪指数"),
-        ("memory-spot", "/memory-spot/", "存储现货"),
         ("us-valuation-credit", "/us-valuation-credit/", "美股估值与信用"),
+        ("dollar-index", "/dollar-index/", "美元指数"),
         ("buffett", "/buffett-index/", "巴菲特指数"),
         ("equity-bond", "/equity-bond-spread/", "股债利差"),
         ("m1-m2", "/m1-m2/", "M1/M2货币供应"),
+        ("memory-spot", "/memory-spot/", "存储现货"),
     )
     indicator_active = any(key == active for key, _, _ in indicator_links)
     indicator_items = "".join(
@@ -1194,6 +1201,13 @@ class WatchlistHandler(BaseHTTPRequestHandler):
                 self._send_json(payload)
             return
         detail = re.fullmatch(r"/index/([a-z0-9]+)/?", path)
+        if path in ("/qdii", "/qdii/"):
+            page = (TEMPLATE_DIR / "market_qdii.html").read_text(encoding="utf-8")
+            self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("indices")).encode("utf-8"))
+            return
+        if path == "/api/qdii":
+            self._send_json(market_qdii.snapshot())
+            return
         if path in ("/indices", "/indices/") or (detail and detail[1] in INDICES):
             page = (TEMPLATE_DIR / "market_index_valuation.html").read_text(encoding="utf-8")
             self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("indices")).encode("utf-8"))
@@ -1322,6 +1336,13 @@ class WatchlistHandler(BaseHTTPRequestHandler):
                 page.replace("<!-- SITE_NAVIGATION -->", site_navigation("sentiment-120d")).encode("utf-8")
             )
             return
+        if path == "/api/fear-greed/us":
+            from market_cnn_fear_greed import load_cnn_market_data, render_cnn_panel
+            data = load_cnn_market_data(self.server.dashboard_path.with_name("market_cnn_fear_greed_cache.json"))
+            self._send_json({"panel": render_cnn_panel(data),
+                             "series": {key: data[key] for key in ("dates", "fg", "ratings", "sp500")},
+                             "priceDate": data["last_price_day"]})
+            return
         if path in ("/fear-greed", "/fear-greed/", "/market_fear_greed.html"):
             fg_path = self.server.dashboard_path.with_name("market_fear_greed.html")
             try:
@@ -1335,6 +1356,13 @@ class WatchlistHandler(BaseHTTPRequestHandler):
             self._send_body(
                 page.replace("<!-- SITE_NAVIGATION -->", site_navigation("fear-greed")).encode("utf-8")
             )
+            return
+        if path in ("/dollar-index", "/dollar-index/"):
+            page = (TEMPLATE_DIR / "market_dollar_index.html").read_text(encoding="utf-8")
+            self._send_body(page.replace("<!-- SITE_NAVIGATION -->", site_navigation("dollar-index")).encode("utf-8"))
+            return
+        if path == "/api/dollar-index":
+            self._send_json(market_dollar_index.snapshot())
             return
         if path in ("/us-valuation-credit", "/us-valuation-credit/", "/market_us_valuation_credit.html"):
             generated = self.server.dashboard_path.with_name("market_us_valuation_credit.html")

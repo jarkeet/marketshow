@@ -35,11 +35,18 @@ market-dashboard/
 - 指数估值：`/indices/`
 - 恐惧贪婪指数：`/fear-greed/`
 - 美股估值与信用：`/us-valuation-credit/`
+- 美元指数（DXY）及港美股对照 `/dollar-index/`
 - 股债利差：`/equity-bond-spread/`
 - 巴菲特指数：`/buffett-index/`
 - 汪汪队 ETF 买盘监控：`/etf-monitor/`
 - 大师持仓：`/investor-holdings/`
 - 估值穿透：`/value-research/`
+
+## 美元指数
+
+在「市场指标」中打开「美元指数」。默认展示近一年 DXY 日线，可勾选标普 500 和恒生指数对比本币价格涨跌幅。对比时取纽约当日之前各市场均有记录的日期，以区间首个共同交易日为基准。今年以来的涨跌以去年最后一个可比交易日为基准。
+
+页面打开期间，服务通过 `/api/dollar-index` 按需更新 Yahoo Finance 的 `DX-Y.NYB`、`^GSPC`、`^HSI`，常规刷新间隔 5 分钟。各市场独立回退至 `data/dollar-index.json` 中最近一次成功的序列。报价时间显示为北京时间，可能有延迟。
 
 ## 低频机会雷达
 

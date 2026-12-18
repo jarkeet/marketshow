@@ -117,17 +117,23 @@
       <div class="etf-panel-heading">
         <div><h2 id="shares-heading">主池 ETF 日度份额变化</h2><p>沪深交易所披露的主池 ETF 合计份额，涵盖所有投资者。</p></div>
         <div class="etf-controls">
+          <label class="etf-select">口径
+            <select id="etf-history-basis" aria-label="份额口径">
+              <option value="adjusted" selected>前复权份额</option><option value="raw">原始份额</option>
+            </select>
+          </label>
           <label class="etf-select">显示
             <select id="etf-history-metric" aria-label="份额图显示内容">
               <option value="both">每日增减和合计份额</option><option value="net">仅每日增减</option><option value="total">仅合计份额</option>
             </select>
           </label>
-          <label class="etf-select">区间
+          <label class="etf-select">预设区间
             <select id="etf-history-range" aria-label="趋势区间">
               <option value="1">近一个月</option><option value="3">近三个月</option><option value="6">近半年</option>
-              <option value="12" selected>近一年</option><option value="24">近两年</option><option value="36">近三年</option>
+              <option value="12">近一年</option><option value="24">近两年</option><option value="36" selected>近三年</option>
             </select>
           </label>
+          <button id="etf-history-reset" type="button" disabled>重置视图</button>
         </div>
       </div>
       <div class="etf-evidence-body">
@@ -140,6 +146,7 @@
           <span id="etf-history-index-key" hidden><i class="etf-key etf-key-index"></i><span id="etf-history-index-label"></span></span>
         </div>
         <p class="etf-history-coverage" id="etf-history-coverage"></p>
+        <p class="etf-evidence-note" id="etf-basis-note"></p>
         <div class="etf-history-chart-wrap">
           <div id="etf-history-chart"><p class="etf-empty">正在读取日度份额…</p></div>
           <div class="etf-history-tooltip" id="etf-history-tooltip" aria-hidden="true" hidden>
@@ -153,15 +160,19 @@
           </div>
           <p id="etf-history-reading" class="etf-sr" role="status"></p>
         </div>
+        <details class="etf-share-actions" hidden>
+          <summary>份额拆分与合并记录 · 查看基金公告</summary>
+          <ul id="etf-action-list"></ul>
+        </details>
         <section class="etf-history-guide" aria-labelledby="etf-history-guide-heading">
           <h3 id="etf-history-guide-heading">怎么看这张图</h3>
           <ol>
-            <li><strong>先看上图柱子和左轴。</strong>柱子在零线上方，表示主池总份额比上一交易日增加。在零线下方，表示份额减少。柱子越长，增减越多，单位是亿份。缺少披露或单只 ETF 的份额变动达到 35% 时，当天的增减留空待核对。</li>
+            <li><strong>先看上图柱子和左轴。</strong>零线上方表示份额增加，下方表示减少。按所选口径计算，缺少披露或单只 ETF 变动达到 35% 时，增减柱留空。前复权先逐只折算，再汇总并校验。</li>
             <li><strong>再看上图紫线和右轴。</strong>紫线是当日 19 只主池 ETF 的总份额，单位也是亿份。线往上表示总份额增加，往下表示总份额减少。这里统计的是全体投资者持有的份额。</li>
             <li><strong>把上下图对到同一天。</strong>下图是沪深 300 的收盘点位，提供当天的价格背景。如果指数下跌而上图柱子在零线之上，说明主池份额在价格走弱的同时仍有增加。</li>
             <li><strong>看到放量点，再查分钟回放。</strong>橙点表示同一指数下多只 ETF 同时放量，灰点表示单只 ETF 放量。点开标记可看当日事件，点选事件可回放分钟成交。虚线标出当前所选 ETF 的报告期末。买卖主体以具名披露为准。</li>
           </ol>
-          <p id="etf-history-guidance">把鼠标移到图上，或在手机上轻点，即可查看同一天的份额增减、合计份额及指数点位。也可聚焦图表后用左右方向键选日期。</p>
+          <p id="etf-history-guidance">滚轮缩放，按住左键横向拖动，双击恢复预设区间。鼠标悬停或手机轻点可查看当日份额及指数点位，也可聚焦图表后用左右方向键选日期。</p>
         </section>
         <p class="etf-evidence-note">份额数据源为 <a href="https://www.sse.com.cn/market/funddata/volumn/etfvolumn/" target="_blank" rel="noopener">上交所 ETF 规模</a> 和 <a href="https://www.szse.cn/market/fund/volume/etf/index.html" target="_blank" rel="noopener">深交所 ETF 规模</a>，按披露日汇总。</p>
         <p class="etf-evidence-note" id="etf-history-benchmark-note" hidden></p>

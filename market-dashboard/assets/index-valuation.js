@@ -259,6 +259,12 @@ function renderList(baseIndices) {
     <header class="iv-heading iv-list-heading">
       <div><h1>指数估值</h1><p>指数行情 · 日终估值与长期表现</p></div>
       <div class="iv-list-actions">
+        <a class="feature-link feature-value" href="/qdii/">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M5 24L25 5M4 28h24M10 4a4 4 0 1 0 0 8 4 4 0 1 0 0-8M22 16a4 4 0 1 0 0 8 4 4 0 1 0 0-8"/>
+          </svg>
+          纳指100 / 标普500 · 溢价与额度
+        </a>
         <a class="feature-link feature-radar" href="/quant-radar/">
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <circle cx="16" cy="16" r="14"/>

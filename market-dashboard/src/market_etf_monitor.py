@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 import market_etf_benchmark as benchmark
+import market_etf_actions as share_actions
 import market_etf_evidence as evidence
 import market_etf_shares as shares
 from market_etf_profiles import TurnoverProfiles, archive_minutes
@@ -146,6 +147,7 @@ def init_db(path):
     with closing(connect(path)) as db, db:
         db.execute("PRAGMA journal_mode=WAL")
         shares.init_schema(db)
+        share_actions.init_schema(db)
         benchmark.init_schema(db)
         db.executescript("""
             CREATE TABLE IF NOT EXISTS quotes(
@@ -482,6 +484,7 @@ def collect_market_context(path, stop):
 
 def refresh_reference_data(path, stop):
     refreshed = None
+    next_action_check = 0
     archived = None
     benchmarked = None
     with closing(connect(path)) as db:
@@ -513,6 +516,14 @@ def refresh_reference_data(path, stop):
                     benchmarked = close_day
             except (requests.RequestException, KeyError, TypeError, ValueError, sqlite3.Error) as error:
                 LOG.warning("ETF benchmark close: %s", error)
+            if time.monotonic() >= next_action_check and not stop.is_set():
+                complete = False
+                try:
+                    complete = share_actions.refresh(db, PRIMARY_CODES, evidence.history_start(now.date()).isoformat(),
+                                                     day, evidence.SHARE_ACTIONS, stop)
+                except sqlite3.Error as error:
+                    LOG.warning("ETF 份额折算更新失败: %s", error)
+                next_action_check = time.monotonic() + (21600 if complete else 3600)
             delay = 900 if cutoff != refreshed else 180
             current = datetime.now(TZ)
             if archived != day and PM_SESSION[0] <= minute_of(current) <= CLOSE_MINUTE:
@@ -939,11 +950,15 @@ def dashboard_data(path, day=None):
 
 def evidence_data(path):
     rows = []
+    actions = []
     if path.is_file():
         with closing(connect(path)) as db:
-            rows = evidence.daily_history(db, datetime.now(TZ).date(), PRIMARY_CODES)
+            today = datetime.now(TZ).date()
+            actions = share_actions.effective_actions(db, PRIMARY_CODES, today.isoformat(), evidence.SHARE_ACTIONS)
+            rows = evidence.daily_history(db, today, PRIMARY_CODES, actions=actions)
             benchmark.attach_closes(db, rows)
     return {"holdings": evidence.holdings(FUNDS), "shares": rows, "fundCount": len(PRIMARY_CODES),
+            "shareActions": [a for a in actions if rows and rows[0]["day"] <= a["day"] <= rows[-1]["day"]],
             "benchmark": benchmark.REFERENCE}
 
 
@@ -988,6 +1003,7 @@ if __name__ == "__main__":
             with db:
                 db.executemany("INSERT OR IGNORE INTO etf_benchmark_closes VALUES (?,?,?)", closes)
             shares.backfill_history(db, PRIMARY_CODES, [day for _, day, _ in closes])
+            share_actions.refresh(db, PRIMARY_CODES, first.isoformat(), today.isoformat(), evidence.SHARE_ACTIONS)
             rows = evidence.daily_history(db, today, PRIMARY_CODES)
         print(f"ETF share history: {len(rows)} dates, {sum(row['total'] is not None for row in rows)} totals, "
               f"{sum(row['net'] is not None for row in rows)} daily changes", flush=True)

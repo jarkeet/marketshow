@@ -5,7 +5,17 @@
   const historyChart = el("etf-history-chart");
   const historyTooltip = el("etf-history-tooltip");
   const metricSelect = el("etf-history-metric");
+  const basisSelect = el("etf-history-basis");
+  const actionDays = new Set();
+  const actionName = action => action.code + (Number(action.ratio) > 1 ? "份额拆分" : "份额合并");
   const rangeSelect = el("etf-history-range");
+  const resetHistory = el("etf-history-reset");
+  const milestones = new Map([
+    ["2024-09-24", "924行情"],
+    ["2025-04-07", "关税战"],
+    ["2026-01-14", "融资保证金上调"],
+    ["2026-07-01", "双创高点"],
+  ]);
   const reportLabels = {
     named:"具名持仓", institutions:"机构份额上限",
     institutions_excluding_feeder:"机构份额上限（已扣联接基金）", fund:"基金总份额上限",
@@ -13,16 +23,19 @@
   let evidenceData;
   let rows = [];
   let selectedDay = "";
+  let historyWindow = null;
+  let drag = null;
+  let dragged = false;
 
   const dateNumber = day => Date.parse(day + "T00:00:00Z");
   const units = shares => number(shares / 1e8) + " 亿份";
   const markerClass = kind => kind === "named" ? "named" : kind === "fund" ? "fund" : "institutions";
   const widthOf = chart => Math.max(268, chart.clientWidth);
+  const leftMargin = width => width < 500 ? 48 : 66;
 
-  function plotFrame(width, high, low, ticks, height = 246, rightMargin = 18) {
-    const left = width < 500 ? 48 : 66;
+  function plotFrame(width, high, low, ticks, height = 246, rightMargin = 18, top = 24) {
+    const left = leftMargin(width);
     const right = width - rightMargin;
-    const top = 24;
     const bottom = height - 36;
     const y = value => bottom - (value - low) / (high - low) * (bottom - top);
     const grid = ticks.map(value => `<line x1="${left}" x2="${right}" y1="${y(value)}" y2="${y(value)}" class="etf-gridline ${value === 0 ? "etf-zero" : ""}"/>
@@ -88,15 +101,33 @@
       historyChart.innerHTML = '<p class="etf-empty">等待交易所披露份额。</p>';
       return;
     }
-    const end = all.at(-1).day;
-    const cutoff = new Date(dateNumber(end));
+    const cutoff = new Date(dateNumber(all.at(-1).day));
     const endDay = cutoff.getUTCDate();
     cutoff.setUTCDate(1);
     cutoff.setUTCMonth(cutoff.getUTCMonth() - Number(rangeSelect.value));
     const lastDay = new Date(Date.UTC(cutoff.getUTCFullYear(), cutoff.getUTCMonth()+1, 0)).getUTCDate();
     cutoff.setUTCDate(Math.min(endDay, lastDay));
     const first = cutoff.toISOString().slice(0,10);
-    rows = all.filter(row => row.day >= first);
+    const presetStart = all.findIndex(row => row.day >= first);
+    let start = presetStart;
+    let count = all.length - presetStart;
+    if (historyWindow) {
+      count = Math.min(historyWindow.count, all.length);
+      const from = all.findIndex(row => row.day >= historyWindow.day);
+      start = Math.min(from < 0 ? all.length : from, all.length - count);
+      if (start === presetStart && start + count === all.length) historyWindow = null;
+    }
+    resetHistory.disabled = !historyWindow;
+    const adjusted = basisSelect.value === "adjusted";
+    rows = all.slice(start, start + count).map(row => adjusted ? {...row, ...row.adjusted} : row);
+    el("etf-basis-note").textContent = basisSelect.disabled
+      ? "当前服务仅提供原始份额。重启服务后可使用前复权。"
+      : adjusted ? "前复权份额 · 拆分、合并日前的份额按公告比例换算至最新单位，保留当日实际申赎影响。"
+      : "原始份额 · 直接汇总交易所披露值，拆分或合并导致的份额跳变不能视为资金流入或流出。";
+    if (adjusted && evidenceData.shareActions?.some(action => action.provisional && rows[0].day < action.day)) {
+      el("etf-basis-note").textContent += " 部分比例暂用公开折算表数值，系统将自动复核公告。";
+    }
+    const end = rows.at(-1).day;
     const showNet = metricSelect.value !== "total";
     const showTotal = metricSelect.value !== "net";
     el("etf-history-net-key").hidden = !showNet;
@@ -121,18 +152,35 @@
       benchmarkNote.innerHTML = `${esc(reference.name)}（${esc(reference.code)}）的日收盘点位来自 <a href="https://gu.qq.com/sh000300" target="_blank" rel="noopener">腾讯行情</a>。`;
     }
     const width = widthOf(historyChart);
-    const height = showIndex ? 416 : 280;
+    const markers = rows.flatMap((row, index) => {
+      const label = milestones.get(row.day);
+      return label ? [{index, day:row.day, label}] : [];
+    });
+    // 窄屏分行放置相邻标签，竖线仍对齐各自的交易日。
+    const rightMargin = showTotal ? (width < 500 ? 50 : 64) : 18;
+    const plotWidth = width - leftMargin(width) - rightMargin;
+    const step = plotWidth / rows.length;
+    const laneEnds = [];
+    for (const marker of markers) {
+      const center = (marker.index + .5) * step;
+      const labelWidth = Array.from(marker.label).reduce((w, c) => w + (/\d/.test(c) ? 7 : 11), 0);
+      marker.width = Math.min(plotWidth, Math.max(134, 90 + labelWidth));
+      marker.left = Math.max(0, Math.min(center - marker.width/2, plotWidth - marker.width));
+      const free = laneEnds.findIndex(end => end + 6 <= marker.left);
+      marker.lane = free < 0 ? laneEnds.length : free;
+      laneEnds[marker.lane] = marker.left + marker.width;
+    }
+    const extra = laneEnds.length * 26;
+    const height = (showIndex ? 416 : 280) + extra;
     const netCap = Math.ceil(Math.max(1e8,...netValues.map(Math.abs)) / 4e8) * 4e8;
     const totalCap = Math.ceil(Math.max(1e8,...totals) / 4e8) * 4e8;
-    const rightMargin = showTotal ? (width < 500 ? 50 : 64) : 18;
-    const axis = plotFrame(width, netCap, -netCap, showNet ? [-netCap,-netCap/2,0,netCap/2,netCap] : [], 280, rightMargin);
-    const totalAxis = plotFrame(width, totalCap, 0, [], 280, rightMargin);
+    const axis = plotFrame(width, netCap, -netCap, showNet ? [-netCap,-netCap/2,0,netCap/2,netCap] : [], 280+extra, rightMargin, 24+extra);
+    const totalAxis = plotFrame(width, totalCap, 0, [], 280+extra, rightMargin, 24+extra);
     const rightTicks = showTotal ? [0,totalCap/4,totalCap/2,totalCap*3/4,totalCap].map(value => {
       const y = totalAxis.y(value);
       const grid = showNet ? "" : `<line x1="${axis.left}" x2="${axis.right}" y1="${y}" y2="${y}" class="etf-gridline"/>`;
       return grid + `<text x="${axis.right+7}" y="${y+4}" class="etf-total-axis">${number(value/1e8)}</text>`;
     }).join("") + `<text x="${width-4}" y="13" text-anchor="end" class="etf-total-axis">亿份</text>` : "";
-    const step = (axis.right - axis.left) / rows.length;
     const px = index => axis.left + (index + .5) * step;
     const zero = axis.y(0);
     const reports = evidenceData.holdings.find(fund => fund.code === fundSelect.value)?.points ?? [];
@@ -171,6 +219,15 @@
     }).join("");
     const indexTop = axis.bottom + 55;
     const indexBottom = height - 30;
+    const markerLines = markers.map(({index, lane}) => {
+      const x = px(index);
+      return `<path class="etf-milestone-line" d="M${x} ${24+lane*26} V${axis.bottom}${showIndex ? ` M${x} ${indexTop} V${indexBottom}` : ""}"/>`;
+    }).join("");
+    const markerLabels = markers.map(({index, day, label, left, lane, width:markerWidth}) =>
+      `<a class="etf-milestone" data-row="${index}" href="#etf-history-reading" transform="translate(${axis.left+left} ${3+lane*26})">
+        <rect width="${markerWidth}" height="21" rx="5"/>
+        <text x="${markerWidth/2}" y="15" text-anchor="middle">${day} · ${label}</text>
+      </a>`).join("");
     let indexPlot = "";
     if (showIndex) {
       const low = Math.floor(Math.min(...indexValues) / 100) * 100;
@@ -200,11 +257,11 @@
     }).join("");
     historyChart.innerHTML = `<svg class="etf-history-svg" viewBox="0 0 ${width} ${height}" role="group" tabindex="0"
       aria-label="主池份额日度走势" aria-describedby="etf-history-guidance"
-      data-left="${axis.left}" data-right="${axis.right}" data-top="${axis.top}" data-bottom="${axis.bottom}" data-step="${step}"
+      data-start="${start}" data-left="${axis.left}" data-right="${axis.right}" data-top="${axis.top}" data-bottom="${axis.bottom}" data-step="${step}"
       ${showIndex ? `data-index-top="${indexTop}" data-index-bottom="${indexBottom}"` : ""}>
       <rect class="etf-history-plot" x="${axis.left}" y="${axis.top}" width="${axis.right-axis.left}" height="${axis.bottom-axis.top}" fill="transparent"/>
       ${axis.grid}${rightTicks}${referenceLines}${bars}${line.length ? `<path class="etf-share-level" d="${line.join(" ")}"/>${dots.join("")}` : ""}
-      ${indexPlot}<line class="etf-history-cursor" y1="${axis.top}" y2="${showIndex ? indexBottom : axis.bottom}"/>
+      ${indexPlot}${markerLines}${markerLabels}<line class="etf-history-cursor" y1="${axis.top}" y2="${showIndex ? indexBottom : axis.bottom}"/>
       ${labels}${marks.join("")}</svg>`;
     historyTooltip.hidden = true;
     const saved = rows.findIndex(row => row.day === selectedDay);
@@ -221,19 +278,24 @@
     cursor.setAttribute("x1", x);
     cursor.setAttribute("x2", x);
     selectedDay = row.day;
-    const change = Number.isFinite(row.net) ? signed(row.net,units)
+    const previous = evidenceData.shares[Number(svg.dataset.start) + index - 1];
+    const showRawDifference = basisSelect.value === "raw" && actionDays.has(row.day)
+      && Number.isFinite(previous?.total) && Number.isFinite(row.total);
+    const change = showRawDifference ? signed(row.total - previous.total,units) + "（含折算）"
+      : Number.isFinite(row.net) ? signed(row.net,units)
       : `待核验（可比 ${row.coverage}/${evidenceData.fundCount} 只${row.flagged.length ? "，大幅变动 " + row.flagged.join("、") : ""}）`;
     const total = Number.isFinite(row.total) ? units(row.total) : `披露 ${row.reported}/${evidenceData.fundCount} 只`;
     const close = Number.isFinite(row.indexClose) ? number(row.indexClose) + " 点" : "暂无";
     const eventText = row.events.length ? "放量 " + row.events.length + " 段" : "无已记录的放量事件";
     const name = evidenceData.benchmark?.name ?? "参考指数";
-    el("etf-history-tip-day").textContent = row.day;
+    const dayLabel = [row.day, milestones.get(row.day)].filter(Boolean).join(" · ");
+    el("etf-history-tip-day").textContent = dayLabel;
     el("etf-history-tip-net").textContent = change;
     el("etf-history-tip-total").textContent = total;
     el("etf-history-tip-index-label").textContent = name;
     el("etf-history-tip-index").textContent = close;
-    el("etf-history-tip-events").textContent = eventText;
-    el("etf-history-reading").textContent = `${row.day} · 份额增减 ${change} · 合计份额 ${total} · ${name} ${close} · ${eventText}`;
+    el("etf-history-tip-events").textContent = basisSelect.selectedOptions[0].textContent + " · " + eventText;
+    el("etf-history-reading").textContent = `${dayLabel} · 份额增减 ${change} · 合计份额 ${total} · ${name} ${close} · ${eventText}`;
     el("etf-history-inspect").hidden = !row.events.length;
     el("etf-history-events").innerHTML = row.events.map(event => {
       const indexName = dashboard?.funds.find(fund => fund.group === event.group)?.index ?? event.group;
@@ -264,6 +326,12 @@
   function inspectPointer(event) {
     const svg = event.target.closest("svg");
     if (!svg || !rows.length) return;
+    const marker = event.target.closest(".etf-milestone");
+    if (marker) {
+      inspect(Number(marker.dataset.row));
+      placeTooltip(event.clientX,event.clientY);
+      return;
+    }
     const bounds = svg.getBoundingClientRect();
     const x = (event.clientX - bounds.left) * svg.viewBox.baseVal.width / bounds.width;
     const y = (event.clientY - bounds.top) * svg.viewBox.baseVal.height / bounds.height;
@@ -278,8 +346,68 @@
     placeTooltip(event.clientX,event.clientY);
   }
 
+  function restoreHistory() {
+    historyWindow = null;
+    renderHistory();
+  }
+
+  function setHistoryWindow(from, count) {
+    const all = evidenceData.shares;
+    const start = Math.max(0, Math.min(Math.round(from), all.length - count));
+    if (rows.length === count && rows[0].day === all[start].day) return;
+    historyWindow = {day:all[start].day, count};
+    renderHistory();
+  }
+
+  historyChart.addEventListener("wheel", event => {
+    const svg = event.target.closest("svg");
+    if (!svg || !rows.length || drag || event.ctrlKey || !event.deltaY) return;
+    const total = evidenceData.shares.length;
+    const count = Math.min(total, Math.max(10, Math.round(rows.length * (event.deltaY < 0 ? .8 : 1.25))));
+    if (count === rows.length && count === total) return;
+    const x = (event.clientX - svg.getBoundingClientRect().left) / svg.getScreenCTM().a;
+    const ratio = (x - Number(svg.dataset.left)) / (Number(svg.dataset.right) - Number(svg.dataset.left));
+    if (ratio < 0 || ratio > 1) return;
+    event.preventDefault();
+    setHistoryWindow(Number(svg.dataset.start) + ratio * (rows.length - count), count);
+  }, {passive:false});
+
+  // 重绘时替换 SVG，指针捕获放在外层容器上，避免拖动中断。
+  historyChart.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    dragged = false;
+    const svg = event.target.closest("svg");
+    if (!svg || rows.length === evidenceData.shares.length) return;
+    drag = {id:event.pointerId, x:event.clientX, start:Number(svg.dataset.start),
+      step:Number(svg.dataset.step) * svg.getScreenCTM().a};
+  });
+  historyChart.addEventListener("dragstart", event => event.preventDefault());
   historyChart.addEventListener("pointermove", event => {
+    if (drag) {
+      if (event.pointerId !== drag.id) return;
+      const dx = event.clientX - drag.x;
+      if (!dragged && Math.abs(dx) < 4) return;
+      if (!dragged) {
+        dragged = true;
+        historyChart.setPointerCapture(event.pointerId);
+        historyChart.classList.add("is-dragging");
+        historyTooltip.hidden = true;
+      }
+      setHistoryWindow(drag.start - dx / drag.step, rows.length);
+      return;
+    }
     if (event.pointerType !== "touch") inspectPointer(event);
+  });
+  function endDrag(event) {
+    if (drag?.id !== event.pointerId) return;
+    drag = null;
+    historyChart.classList.remove("is-dragging");
+  }
+  window.addEventListener("pointerup", endDrag);
+  window.addEventListener("pointercancel", endDrag);
+  historyChart.addEventListener("lostpointercapture", endDrag);
+  historyChart.addEventListener("dblclick", event => {
+    if (!dragged && !event.target.closest("a") && !resetHistory.disabled) restoreHistory();
   });
 
   historyChart.addEventListener("pointerleave", () => { historyTooltip.hidden = true; });
@@ -287,6 +415,10 @@
   historyChart.addEventListener("focusout", () => { historyTooltip.hidden = true; });
 
   historyChart.addEventListener("click", event => {
+    if (dragged && event.detail) {
+      event.preventDefault();
+      return;
+    }
     const marker = event.target.closest("a[data-row]");
     if (marker) {
       event.preventDefault();
@@ -323,7 +455,9 @@
 
   fundSelect.addEventListener("change", () => { renderHoldings(); renderHistory(); });
   metricSelect.addEventListener("change", renderHistory);
-  rangeSelect.addEventListener("change", renderHistory);
+  basisSelect.addEventListener("change", renderHistory);
+  rangeSelect.addEventListener("change", restoreHistory);
+  resetHistory.addEventListener("click", restoreHistory);
   new ResizeObserver(() => {
     if (holdingChart.querySelector("svg")?.viewBox.baseVal.width !== widthOf(holdingChart)) renderHoldings();
   }).observe(holdingChart);
@@ -338,11 +472,27 @@
         fundSelect.replaceChildren(...data.holdings.map(fund => new Option(`${fund.code} ${fund.label}`,fund.code)));
         fundSelect.disabled = !data.holdings.length;
       }
-      const updateHistory = JSON.stringify(data.shares) !== JSON.stringify(evidenceData?.shares);
+      const updateHistory = JSON.stringify(data.shares) !== JSON.stringify(evidenceData?.shares)
+        || JSON.stringify(data.shareActions) !== JSON.stringify(evidenceData?.shareActions);
       const updateHoldings = !evidenceData;
       evidenceData = data;
       if (updateHoldings) renderHoldings();
-      if (updateHistory) renderHistory();
+      if (updateHistory) {
+        const available = data.shares.every(row => row.adjusted);
+        if (!available || basisSelect.disabled) basisSelect.value = available ? "adjusted" : "raw";
+        basisSelect.disabled = !available;
+        actionDays.clear();
+        const actions = data.shareActions ?? [];
+        const list = el("etf-action-list");
+        list.closest("details").hidden = !actions.length;
+        list.innerHTML = actions.map(action => {
+          const name = actionName(action);
+          actionDays.add(action.day);
+          return `<li>${esc(action.day)} · ${esc(name)} · 1 份变为 ${esc(action.ratio)} 份
+            <a href="${esc(action.url)}" target="_blank" rel="noopener">${action.provisional ? "折算表暂用值，待公告复核" : "公告"} ↗</a></li>`;
+        }).join("");
+        renderHistory();
+      }
     } catch {
       if (!evidenceData) {
         holdingChart.innerHTML = '<p class="etf-empty">持仓证据暂时无法读取，稍后重试。</p>';

@@ -28,9 +28,14 @@ SEC_ARCHIVES_BASE = "https://www.sec.gov/Archives/edgar/data"
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 SEC_CACHE_PATH = DATA_DIR / "market_sec_financials_cache.json"
 SEC_CIK_CACHE_PATH = DATA_DIR / "market_sec_cik_cache.json"
-SEC_SCHEMA_VERSION = 3
+SEC_SCHEMA_VERSION = 4
 
 US_SEG_ALIAS: tuple[tuple[str, str], ...] = (
+    (r"^(?:cmbu|cloud memory business unit)$", "云内存 (CMBU)"),
+    (r"^(?:cdbu|core data center business unit)$", "核心数据中心 (CDBU)"),
+    (r"^(?:mcbu|mobile and client business unit)$", "移动与客户端 (MCBU)"),
+    (r"^(?:aebu|automotive and embedded business unit)$", "汽车与嵌入式 (AEBU)"),
+    (r"^all other$", "其他收入 (Other)"),
     (r"^compute\s*&\s*networking$", "计算与网络 (Compute & Networking)"),
     (r"^graphics$", "图形业务 (Graphics)"),
     (r"^data\s+center$", "数据中心 (Data Center)"),
@@ -64,7 +69,7 @@ US_SEG_ALIAS: tuple[tuple[str, str], ...] = (
 
 
 def _norm_us_seg_name(raw: str) -> str:
-    s = raw.split("|")[-1].strip()
+    s = re.sub(r"\s*\|\s*(?:operating|reportable) segments?$", "", raw, flags=re.I).split("|")[-1].strip()
     s = re.sub(r"\s*\[Member\]\s*$", "", s, flags=re.I).strip()
     low = s.lower()
     for pat, cn in US_SEG_ALIAS:
@@ -139,7 +144,8 @@ def _parse_sec_r_table(raw_html: str, *, allow_annual: bool = False) -> tuple[bo
 
     abstract_hdr_re = re.compile(
         r"^(?:Disaggregation\s+of\s+(?:Net\s+Sales|Revenues?)(?:\s+and\s+[\w\s]+)?|"
-        r"Revenue\s+and\s+reserve\s+income|Segment\s+Information|Revenues?:?|Net\s+sales:?)$",
+        r"Revenue\s+and\s+reserve\s+income|Segment\s+(?:reporting\s+)?Information|Reportable segments|"
+        r"(?:Segment )?Operating income(?: \(loss\))?|Revenues?:?|Net\s+sales:?)$",
         re.I,
     )
     total_rev_re = re.compile(
@@ -165,34 +171,32 @@ def _parse_sec_r_table(raw_html: str, *, allow_annual: bool = False) -> tuple[bo
 
     for cells in rows_cells[2:]:
         lbl = cells[0].strip()
-        if not lbl or "[Line Items]" in lbl or "[Abstract]" in lbl:
+        if not lbl or "[Line Items]" in lbl or "[Abstract]" in lbl or re.match(r"^Number of .*segments", lbl, re.I):
             continue
         # 收集本行右侧数字（保留全精度，避免千美元级小额分部在汇总前提前截断）
         nums: list[float | None] = []
         for c in cells[1 : 1 + q_cols]:
-            ns = _extract_row_numbers(c)
-            if not ns:
-                m_single = re.fullmatch(r"[\$\s]*(\(?\d\)?)", c.strip())
-                if m_single:
-                    tok = m_single.group(1)
-                    v_s = float(tok.strip("()"))
-                    ns = [-v_s if tok.startswith("(") else v_s]
+            amount = re.fullmatch(r"[$\s]*\(?(-?\d[\d,]*(?:\.\d+)?)\)?", c)
+            ns = ([float(amount[1].replace(",", "")) * (-1 if "(" in c else 1)]
+                  if amount else _extract_row_numbers(c))
             nums.append((ns[0] / div) if ns else None)
 
+        nums.extend([None] * (q_cols - len(nums)))
         has_num = any(v is not None for v in nums)
         if not has_num:
             # 跳过纯分组小标题（如 "Disaggregation of Revenue"），避免覆盖上一行的 Member 名称
-            if abstract_hdr_re.match(lbl):
+            if abstract_hdr_re.match(lbl) or lbl.lower() == "goodwill":
                 continue
             # Member 分组标题行
-            if re.match(r"^(?:Operating\s+Segments|All\s+Other\s+Segments|Corporate|Eliminations?|Total\b)", lbl, re.I):
+            if re.match(r"^(?:Operating\s+Segments$|All\s+Other\s+Segments|Corporate|Eliminations?|Total\b)", lbl, re.I):
                 cur_member = None
             else:
                 cur_member = lbl
             continue
 
         is_total_rev = bool(total_rev_re.match(lbl))
-        is_gp = bool(re.match(r"^Gross\s+profit$", lbl, re.I))
+        is_gp = bool(re.fullmatch(r"Gross (?:profit|margin)", lbl, re.I))
+        is_op = bool(re.fullmatch(r"(?:Segment )?Operating (?:income|profit)(?: \(loss\))?", lbl, re.I))
         is_member_rev = bool(member_rev_re.match(lbl))
 
         if cur_member is None:
@@ -208,7 +212,7 @@ def _parse_sec_r_table(raw_html: str, *, allow_annual: bool = False) -> tuple[bo
                         top_items.setdefault(col_dates[ci], {}).setdefault(lbl, val)
             continue
 
-        if not is_member_rev and not is_gp:
+        if not is_member_rev and not is_gp and not is_op:
             # 若该行名正好等于顶层某收入科目（混合拆解表），也允许纳入成员收入
             if not any(lbl in top_items.get(col_dates[ci], {}) for ci in range(q_cols)):
                 continue
@@ -216,11 +220,13 @@ def _parse_sec_r_table(raw_html: str, *, allow_annual: bool = False) -> tuple[bo
         for ci in range(q_cols):
             dt = col_dates[ci]
             val = nums[ci]
-            if val is None or val <= 0:
+            if val is None or (val <= 0 and not (is_gp or is_op)):
                 continue
             m_name = _norm_us_seg_name(cur_member)
             rec = members.setdefault(dt, {}).setdefault(m_name, {})
-            if is_gp:
+            if is_op:
+                rec.setdefault("op", val)
+            elif is_gp:
                 if "gp" not in rec:
                     rec["gp"] = val
             elif "rev" not in rec:
@@ -275,6 +281,8 @@ def _parse_sec_r_table(raw_html: str, *, allow_annual: bool = False) -> tuple[bo
         tot = tot or sum(float(r.get("rev", 0.0)) for r in final_rows.values())
         if not tot or tot <= 0:
             continue
+        if abs(sum(r["rev"] for r in final_rows.values()) - tot) > 0.02 * tot:
+            continue
         items_list: list[dict[str, Any]] = []
         for nm, r in final_rows.items():
             rv = float(r.get("rev") or 0.0)
@@ -292,6 +300,8 @@ def _parse_sec_r_table(raw_html: str, *, allow_annual: bool = False) -> tuple[bo
                     "pct_of_revenue": round(rv / tot * 100.0, 1),
                     "gross_profit": round(gp, 2) if gp is not None else None,
                     "gross_margin": gm,
+                    "operating_profit": round(r["op"], 2) if "op" in r else None,
+                    "operating_margin": round(r["op"] / rv * 100, 1) if "op" in r else None,
                 }
             )
         if len(items_list) >= 2:
@@ -438,6 +448,41 @@ def _detect_sec_cur_col(lines: list[str], line_idx: int, year: int) -> int:
     return 0
 
 
+def _business_unit_rows(lines: list[str], year: int) -> list[dict[str, Any]]:
+    """按业务分组的季度表。利润率只读百分数，不把金额当成百分数。"""
+    rows = []
+    for i, line in enumerate(lines[:-1]):
+        if not re.fullmatch(r".{1,90} (?:business unit|segment|division)", line, re.I):
+            continue
+        revenue = re.match(r"^(?:Total )?(?:Revenues?|Net sales)\s+(.+)", lines[i + 1], re.I)
+        if not revenue:
+            continue
+        col = _detect_sec_cur_col(lines, i, year)
+        values = _extract_row_numbers(revenue[1])
+        if col >= len(values) or values[col] <= 0:
+            continue
+        divisor = _detect_sec_unit_divisor(" ".join(lines[max(0, i - 25):i]))
+        row = {"item": _norm_us_seg_name(line), "revenue": round(values[col] / divisor, 2),
+               "gross_profit": None, "gross_margin": None, "operating_margin": None}
+        for metric in lines[i + 2:i + 6]:
+            label = re.match(r"^(Gross|Operating) margin\b", metric, re.I)
+            if not label:
+                break
+            rates = re.findall(r"\(?-?\d+(?:\.\d+)?\)?\s*%", metric)
+            if col < len(rates):
+                token = rates[col].rstrip("% ").replace("(", "-").replace(")", "")
+                row[label[1].lower() + "_margin"] = float(token)
+        if any(x["item"] == row["item"] for x in rows):
+            break
+        rows.append(row)
+    total = sum(r["revenue"] for r in rows)
+    if len(rows) < 2 or not total:
+        return []
+    for row in rows:
+        row["pct_of_revenue"] = round(row["revenue"] / total * 100, 1)
+    return rows
+
+
 def _parse_sec_earnings_html(raw_html: str, filing_date: str) -> dict[str, Any] | None:
     """解析 SEC 8-K/6-K 业绩新闻稿 HTML，提取单季 Non-GAAP 经调整经营利润与经调整净利润（单位：亿原币）。"""
     lines = _html_to_lines(raw_html)
@@ -454,7 +499,7 @@ def _parse_sec_earnings_html(raw_html: str, filing_date: str) -> dict[str, Any] 
     }
     period_end: str | None = None
     m_end = re.search(
-        r"(?:three\s+months|quarter)\s+ended\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),?\s+(\d{4})",
+        r"(?:three\s+months|quarter|(?:quarter|year) of fiscal \d{4},? which)\s+ended\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),?\s+(\d{4})",
         " ".join(lines[:80]),
         re.I,
     )
@@ -512,18 +557,18 @@ def _parse_sec_earnings_html(raw_html: str, filing_date: str) -> dict[str, Any] 
     # 顺带提取中概股 6-K 利润表顶部的 "Revenues:" 分业务营收子项（如拼多多 Online marketing / Transaction services）
     segments: list[dict[str, Any]] = []
     for i, ln in enumerate(lines):
-        if re.match(r"^Revenues?:?$", ln, re.I):
+        if re.fullmatch(r"(?:Segment revenues?|Revenues?(?: by (?:business unit|segment)s?)?|Net sales by segment):?", ln, re.I):
             sub_rows: list[tuple[str, float]] = []
             ctx_unit = "\n".join(lines[max(0, i - 25) : i + 1])
             div = _detect_sec_unit_divisor(ctx_unit)
             col = _detect_sec_cur_col(lines, i, year)
             for j in range(i + 1, min(i + 10, len(lines))):
                 s_ln = lines[j].strip()
-                if re.match(r"^Total\b", s_ln, re.I):
+                if re.match(r"^(?:Total\b|Cost of |Gross (?:margin|profit)|Operating (?:income|margin|expenses))", s_ln, re.I):
                     break
                 if re.search(r"billion|million|\bwas\b|\bwere\b|^For\s+the\s+|^Three\s+months|^Six\s+months|^Nine\s+months", s_ln, re.I):
                     continue
-                m_sub = re.match(r"^[-–•\s]*([A-Za-z][A-Za-z0-9\s,&/\-()]+?)\s+([(\d][\d,\.()]*.*)$", s_ln)
+                m_sub = re.match(r"^[-–•\s]*([A-Za-z][A-Za-z0-9\s,&/\-()]*?)\s+\$?\s*([(\d].*)$", s_ln)
                 if not m_sub:
                     continue
                 lbl = m_sub.group(1).strip()
@@ -549,6 +594,7 @@ def _parse_sec_earnings_html(raw_html: str, filing_date: str) -> dict[str, Any] 
                     ]
                 break
 
+    segments = _business_unit_rows(lines, year) or segments
     if adj_ebit is None and adj_ni is None and not segments:
         return None
     return {
@@ -640,7 +686,7 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
         except Exception:
             continue
 
-    # 额外拉取近 6 份 10-Q 与近 2 份 10-K 的 FilingSummary.xml -> R*.htm，提取单季/年度 Segment（分业务）与 Region（分地区）
+    # 优先采用最新 10-Q 的重列比较数，年度使用各期 10-K 原表，避免跨分类推算 Q4。
     seg_by_date: dict[str, list[dict[str, Any]]] = dict(stock_cache.get("seg_by_date") or {})
     reg_by_date: dict[str, list[dict[str, Any]]] = dict(stock_cache.get("reg_by_date") or {})
     annual_seg_by_date: dict[str, list[dict[str, Any]]] = dict(stock_cache.get("annual_seg_by_date") or {})
@@ -654,6 +700,8 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
         segs = rec.get("segments")
         if pe and segs and (pe not in seg_by_date or force):
             seg_by_date[pe] = segs
+
+    collected = set()
 
     def _collect_filing_tables(acc: str, *, allow_annual: bool) -> bool:
         acc_nd = acc.replace("-", "")
@@ -671,7 +719,9 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
                 continue
             if re.search(r"disaggregat.*(?:net\s+sales|revenue)", low_sn):
                 r_targets.append((1, sn, hf))
-            elif re.search(r"schedule\s+of\s+(?:reportable\s+segments|total\s+revenues.*reportable\s+segment)|information\s+by\s+reportable\s+segment", low_sn):
+            elif re.search(r"(?:results|revenues?|sales|information) by (?:reportable |operating )?segments?\b|"
+                           r"^segment (?:and other )?information \(details\)|"
+                           r"schedule\s+of\s+(?:reportable\s+segments|total\s+revenues.*reportable\s+segment)", low_sn):
                 r_targets.append((2, sn, hf))
             elif re.search(r"revenues?\s+by\s+geographic|geographic\s+area.*details", low_sn):
                 r_targets.append((3, sn, hf))
@@ -687,24 +737,26 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
             else:
                 target_dict = reg_by_date if (is_geo or "geographic" in sn.lower()) else seg_by_date
             for dt, items in dt_map.items():
-                if dt not in target_dict or force:
+                key = (id(target_dict), dt)
+                if key not in collected or (allow_annual and dt == max(dt_map)):
                     target_dict[dt] = items
-                    got_any = True
+                    collected.add(key)
+                got_any = True
         return got_any
 
     q10_candidates = [
         (fdate, acc)
         for form, fdate, acc in zip(forms, fdates, accs)
         if form == "10-Q" and fdate >= cutoff
-    ][:6]
+    ][:years * 3]
 
     for fdate, acc in q10_candidates:
         if acc in parsed_10q and not force:
             continue
         try:
-            _collect_filing_tables(acc, allow_annual=False)
-            parsed_10q[acc] = True
-            changed = True
+            if _collect_filing_tables(acc, allow_annual=False):
+                parsed_10q[acc] = True
+                changed = True
         except Exception:
             continue
 
@@ -712,15 +764,15 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
         (fdate, acc)
         for form, fdate, acc in zip(forms, fdates, accs)
         if form == "10-K" and fdate >= cutoff
-    ][:2]
+    ][:years]
 
     for fdate, acc in k10_candidates:
         if acc in parsed_10k and not force:
             continue
         try:
-            _collect_filing_tables(acc, allow_annual=True)
-            parsed_10k[acc] = True
-            changed = True
+            if _collect_filing_tables(acc, allow_annual=True):
+                parsed_10k[acc] = True
+                changed = True
         except Exception:
             continue
 
@@ -728,8 +780,6 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
     def _derive_q4_from_annual(q_dict: dict[str, list[dict[str, Any]]], fy_dict: dict[str, list[dict[str, Any]]]) -> bool:
         added = False
         for fy_dt_str, fy_items in fy_dict.items():
-            if fy_dt_str in q_dict and not force:
-                continue
             try:
                 fy_dt = datetime.strptime(fy_dt_str, "%Y-%m-%d")
             except ValueError:
@@ -744,6 +794,12 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
                 if 40 <= delta <= 320:
                     prior_qs.append((q_dt_str, {x["item"]: x for x in q_items}))
             if len(prior_qs) != 3:
+                continue
+            names = {r["item"] for r in fy_items}
+            if any(set(qm) != names for _, qm in prior_qs):
+                continue
+            direct = {r["item"]: r for r in q_dict.get(fy_dt_str, [])}
+            if direct and not set(direct) < names:
                 continue
             q4_items: list[dict[str, Any]] = []
             for fy_rec in fy_items:
@@ -761,6 +817,9 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
                     if len(q_gps) == 3:
                         q4_gp = round(float(fy_rec["gross_profit"]) - sum(float(v) for v in q_gps), 2)
                         q4_gm = round(q4_gp / q4_rev * 100.0, 1) if q4_rev > 0 else None
+                ops = [qm[nm].get("operating_profit") for _, qm in prior_qs]
+                op = fy_rec.get("operating_profit")
+                q4_op = round(op - sum(ops), 2) if op is not None and None not in ops else None
                 q4_items.append(
                     {
                         "item": nm,
@@ -768,9 +827,14 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
                         "pct_of_revenue": None,
                         "gross_profit": q4_gp,
                         "gross_margin": q4_gm,
+                        "operating_profit": q4_op,
+                        "operating_margin": round(q4_op / q4_rev * 100, 1) if q4_op is not None else None,
                     }
                 )
-            if len(q4_items) >= 2:
+            if len(q4_items) == len(names) >= 2 and all(
+                abs(x["revenue"] - direct[x["item"]]["revenue"]) <= 0.02
+                for x in q4_items if x["item"] in direct
+            ):
                 tot = sum(x["revenue"] for x in q4_items)
                 if tot > 0:
                     for x in q4_items:
@@ -785,6 +849,8 @@ def fetch_sec_supplemental_metrics(secucode: str, years: int = 3, force: bool = 
     if _derive_q4_from_annual(reg_by_date, annual_reg_by_date):
         changed = True
 
+    if not parsed_by_acc and not seg_by_date and not annual_seg_by_date and not reg_by_date:
+        return load_sec_cached_metrics(secucode)
     if changed or force:
         stock_cache["cik"] = cik
         stock_cache["by_acc"] = parsed_by_acc

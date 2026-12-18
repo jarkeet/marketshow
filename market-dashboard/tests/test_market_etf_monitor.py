@@ -549,6 +549,73 @@ class EtfMonitorTests(unittest.TestCase):
 
         self.assertEqual(rows, [("2023-11-30", "159919", 9_461_916_676, "SZSE")])
 
+    def test_discovered_merge_waits_for_disclosure_and_upgrades_to_notice_precision(self):
+        actions = monitor.share_actions
+        html = """<title>测试基金(510300)</title><table><th>拆分折算比例</th>
+            <tr><td>2026年</td><td>2026-11-20</td><td>份额折算</td><td>1:0.4998</td></tr></table>"""
+        table = Mock(content=html.encode())
+        notice = Mock()
+        notice.json.return_value = {"Data": [{"FUNDCODE": "510300", "PUBLISHDATEDesc": "2026-11-23",
+            "TITLE": "测试基金基金份额合并结果的公告", "ID": "AN202611230001"}]}
+        detail = Mock()
+        detail.json.return_value = {"data": {"art_code": "AN202611230001",
+            "notice_content": "基金份额合并比例为 0.49977589。份额合并日为2026年11月20日。"}}
+        with closing(monitor.connect(self.path)) as db, patch.object(actions.requests, "Session") as session:
+            client = session.return_value.__enter__.return_value
+            client.get.side_effect = [table, notice, requests.Timeout(), table, notice, detail, table]
+            args = db, ["510300"], "2023-12-01", "2026-11-23", ()
+            db.execute("INSERT INTO etf_share_disclosures VALUES ('2026-11-19','510300',100000000,'SSE')")
+            self.assertFalse(actions.refresh(*args))
+            self.assertFalse(actions.effective_actions(db, ["510300"], "2026-11-23", ()))
+            db.execute("INSERT INTO etf_share_disclosures VALUES ('2026-11-20','510300',50000000,'SSE')")
+            self.assertTrue(actions.effective_actions(db, ["510300"], "2026-11-23", ())[0]["provisional"])
+            self.assertTrue(actions.refresh(*args))
+            self.assertTrue(actions.refresh(*args))
+            saved = actions.effective_actions(db, ["510300"], "2026-11-23", ())
+            self.assertEqual(len(saved), 1)
+            self.assertFalse(saved[0]["provisional"])
+            self.assertEqual(saved[0]["ratio"], "0.49977589")
+            rows = monitor.evidence.daily_history(db, date(2026, 11, 23), ["510300"])
+            self.assertEqual(rows[-1]["adjusted"]["net"], 22411)
+            self.assertEqual(rows[0]["total"], 100000000)
+
+    def test_notice_requires_matching_effective_date_and_rounded_ratio(self):
+        from decimal import Decimal
+        parse = monitor.share_actions.notice_ratio
+        text = "本基金本次基金份额拆分比例为1：2.5。份额拆分日（2024年11月29日）"
+        self.assertEqual(parse(text, "2024-11-29", Decimal("2.5000")), Decimal("2.5"))
+        self.assertIsNone(parse(text, "2024-11-28", Decimal("2.5000")))
+        self.assertIsNone(parse(text, "2024-11-29", Decimal("2.0000")))
+
+    def test_forward_adjustment_uses_exact_merge_ratio_and_preserves_disclosures(self):
+        with closing(monitor.connect(self.path)) as db, db:
+            db.executemany("INSERT INTO etf_share_disclosures VALUES (?,'510310',?,'SSE')", [
+                ("2024-09-19", 121864307400), ("2024-09-20", 62347244000),
+                ("2024-09-23", 62403944000),
+            ])
+            rows = monitor.evidence.daily_history(db, date(2024, 9, 23), ["510310"])
+            before = monitor.evidence.daily_history(db, date(2024, 9, 19), ["510310"])
+        self.assertEqual(before[-1]["adjusted"]["total"], 121864307400)
+        self.assertEqual(rows[0]["total"], 121864307400)
+        self.assertEqual(rows[0]["adjusted"]["total"], 60904842690)
+        self.assertEqual(rows[1]["flagged"], ["510310"])
+        self.assertIsNone(rows[1]["net"])
+        self.assertEqual(rows[1]["adjusted"]["net"], 1442401310)
+        self.assertEqual(rows[2]["adjusted"]["net"], 56700000)
+
+    def test_adjust_each_fund_before_summing_and_keep_unexplained_jumps(self):
+        with closing(monitor.connect(self.path)) as db, db:
+            db.executemany("INSERT INTO etf_share_disclosures VALUES (?,?,?,'test')", [
+                ("2024-11-28", "159922", 100), ("2024-11-29", "159922", 255),
+                ("2024-11-28", "159977", 200), ("2024-11-29", "159977", 205),
+                ("2025-09-12", "159922", 510), ("2025-09-12", "159977", 410),
+            ])
+            rows = monitor.evidence.daily_history(db, date(2025, 9, 12), ["159922", "159977"])
+        self.assertEqual([r["adjusted"]["total"] for r in rows], [650, 665, 920])
+        self.assertEqual(rows[1]["adjusted"]["net"], 15)
+        self.assertEqual(rows[2]["adjusted"]["flagged"], ["159922"])
+        self.assertIsNone(rows[2]["adjusted"]["net"])
+
     def test_benchmark_trading_day_without_disclosures_prevents_multiday_change(self):
         first, missing, last = "2026-11-25", "2026-11-26", "2026-11-27"
         with closing(monitor.connect(self.path)) as db, db:
@@ -559,6 +626,7 @@ class EtfMonitorTests(unittest.TestCase):
         self.assertEqual([row["day"] for row in rows], [first, missing, last])
         self.assertEqual([row["total"] for row in rows], [100, None, 110])
         self.assertIsNone(rows[-1]["net"])
+        self.assertIsNone(rows[-1]["adjusted"]["net"])
 
 
 if __name__ == "__main__":

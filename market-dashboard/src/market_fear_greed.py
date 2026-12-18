@@ -980,6 +980,7 @@ FEAR_GREED_SCRIPT = r"""<script>
     svg.addEventListener("touchmove",function(event){
       if(event.touches.length===1)updateHover(event.touches[0].clientX,event.touches[0].clientY);
     },{passive:true});
+    var listeners=new AbortController();
     window.addEventListener("mousemove",function(event){
       if(!dragging)return;
       var dx=event.clientX-dragX;
@@ -997,7 +998,7 @@ FEAR_GREED_SCRIPT = r"""<script>
       viewStart=clamp(originStart-(dx/plotPx)*span,0,maxIndex-span);
       viewEnd=viewStart+span;
       render();
-    });
+    },{signal:listeners.signal});
     window.addEventListener("mouseup",function(event){
       if(!dragging)return;
       dragging=false;
@@ -1008,7 +1009,7 @@ FEAR_GREED_SCRIPT = r"""<script>
           updateHover(event.clientX,event.clientY);
         }
       }
-    });
+    },{signal:listeners.signal});
     svg.addEventListener("dblclick",function(event){
       event.preventDefault();
       viewStart=0;viewEnd=maxIndex;render();
@@ -1043,7 +1044,7 @@ FEAR_GREED_SCRIPT = r"""<script>
 
     if(cfg.defaultPeriod)viewStart=periodStart(cfg.defaultPeriod);
     render();
-    return {render:render};
+    return {render:render,destroy:function(){listeners.abort()}};
   }
 
   // 1. 主历史走势图
@@ -1097,8 +1098,10 @@ FEAR_GREED_SCRIPT = r"""<script>
     ]
   });
 
-  if(payload.us&&payload.us.dates.length>1){
-    createInteractiveChart({
+  var usChart,checkingUS=false;
+  function mountUS(){
+    if(!payload.us||payload.us.dates.length<2)return;
+    usChart=createInteractiveChart({
       svgId:"cnn-main-svg",title:"CNN Business 恐慌贪婪指数",dates:payload.us.dates,
       height:420,leftPad:98,rightPad:88,defaultPeriod:"5y",
       rightSeries:{values:payload.us.sp500},
@@ -1110,6 +1113,29 @@ FEAR_GREED_SCRIPT = r"""<script>
     });
   }
 
+  mountUS();
+  async function refreshUS(){
+    var panel=document.getElementById("fg-panel-us");
+    if(checkingUS||panel.hidden||document.hidden||location.protocol==="file:")return;
+    checkingUS=true;
+    try{
+      var response=await fetch("/api/fear-greed/us",{cache:"no-store"});
+      if(!response.ok)return;
+      var fresh=await response.json(),series=fresh.series;
+      if(!series.dates.length||series.dates.at(-1)<payload.us.dates.at(-1))return;
+      if(fresh.priceDate===panel.dataset.priceDate&&JSON.stringify(series)===JSON.stringify(payload.us))return;
+      if(usChart)usChart.destroy();
+      hideTip();
+      payload.us=series;
+      var hidden=panel.hidden;
+      panel.outerHTML=fresh.panel;
+      document.getElementById("fg-panel-us").hidden=hidden;
+      mountUS();
+    }catch(error){console.warn("CNN 更新失败，保留当前数据",error)}
+    finally{checkingUS=false}
+  }
+  window.setInterval(refreshUS,600000);
+  document.addEventListener("visibilitychange",refreshUS);
   function selectMarket(market){
     market=market==="us"?"us":"cn";
     document.querySelectorAll("[data-fg-market]").forEach(function(tab){
@@ -1119,6 +1145,7 @@ FEAR_GREED_SCRIPT = r"""<script>
     });
     document.getElementById("fg-panel-cn").hidden=market!=="cn";
     document.getElementById("fg-panel-us").hidden=market!=="us";
+    if(market==="us")refreshUS();
     document.title=market==="us"?"美股 CNN Business 恐慌贪婪指数":"A股恐惧贪婪指数";
     hideTip();
   }
@@ -1285,6 +1312,9 @@ section{{margin-top:16px}}
 .fg-pct-track{{position:relative;height:10px;border-radius:999px;background:linear-gradient(90deg,#087f5b 0%,#2b8a57 25%,#f4c95d 50%,#df655f 75%,#b42318 100%);opacity:.85}}
 .fg-pct-thumb{{position:absolute;top:-4px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:#182b49;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.28)}}
 .fg-section-head{{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}}
+.fg-cnn-latest{{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}}
+.fg-cnn-latest strong{{font-size:22px;line-height:1.2}}
+.fg-cnn-latest small+small{{color:#a05a08}}
 .fg-toolbar{{display:flex;align-items:center;gap:8px;flex-wrap:wrap}}
 .fg-btn-group{{display:inline-flex;border:1px solid #d9e3f0;border-radius:8px;overflow:hidden;background:#f8fafd}}
 .fg-btn-group button{{appearance:none;border:0;background:transparent;padding:5px 10px;font:inherit;font-size:12px;color:#475569;cursor:pointer;font-weight:600}}

@@ -192,10 +192,20 @@
 .etf-share-level { fill:none; stroke:var(--etf-total); stroke-width:2; }
 .etf-share-level-dot, .etf-history-svg .etf-total-axis { fill:var(--etf-total); }
 .etf-history-plot { cursor:crosshair; }
+#etf-history-chart { touch-action:pan-y pinch-zoom; user-select:none; }
+#etf-history-chart.is-dragging, #etf-history-chart.is-dragging * { cursor:grabbing; }
+#etf-history-reset { background:var(--paper); color:var(--blue); border:1px solid var(--line); border-radius:7px; padding:6px 10px; cursor:pointer; }
+#etf-history-reset:disabled { color:var(--muted); opacity:.65; cursor:default; }
+.etf-milestone-line { stroke:#dc2626; stroke-width:0.7; stroke-dasharray:5 3; opacity:.85; pointer-events:none; }
+.etf-milestone rect { fill:#fff7e6; stroke:#f2cc8f; }
+.etf-history-svg .etf-milestone text { fill:#dc2626; font-weight:600; font-variant-numeric:tabular-nums; }
 .etf-history-gap { stroke:#a0aebe; stroke-width:1; }
 .etf-history-cursor { stroke:#192940; stroke-width:1; stroke-dasharray:4 2; pointer-events:none; }
 .etf-history-inspect { border-top:1px solid var(--line); padding-top:10px; }
 .etf-history-chart-wrap { position:relative; }
+.etf-share-actions { font-size:13px; color:var(--muted); line-height:1.9; }
+.etf-share-actions summary { cursor:pointer; color:var(--blue); }
+.etf-share-actions ul { margin:4px 0; padding-left:20px; }
 .etf-chart-tooltip, .etf-history-tooltip { position:absolute; z-index:2; max-width:calc(100% - 12px); width:max-content; pointer-events:none; border:1px solid var(--line); border-radius:8px; padding:8px 11px; background:var(--paper); box-shadow:0 4px 15px #19294024; font-size:12px; font-variant-numeric:tabular-nums; }
 .etf-chart-tooltip dl, .etf-history-tooltip dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px 9px; margin:4px 0; }
 .etf-chart-tooltip dt, .etf-history-tooltip dt, .etf-history-tooltip small { color:var(--muted); }

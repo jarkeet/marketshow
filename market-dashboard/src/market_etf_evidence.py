@@ -1,5 +1,31 @@
 from calendar import monthrange
+from decimal import Decimal
 import json
+import market_etf_actions as share_actions
+
+# 新份额 / 旧份额。生效日的交易所披露已经是新单位，比例取自基金公告。
+SHARE_ACTIONS = (
+    {"day": "2024-09-20", "code": "510310", "ratio": "0.49977589",
+     "url": "https://static.cninfo.com.cn/finalpage/2024-09-23/1221270195.PDF"},
+    {"day": "2024-11-29", "code": "159922", "ratio": "2.5",
+     "url": "https://static.cninfo.com.cn/finalpage/2024-12-02/1221893545.PDF"},
+    {"day": "2025-03-07", "code": "510100", "ratio": "0.49719902",
+     "url": "https://static.cninfo.com.cn/finalpage/2025-03-10/1222754606.PDF"},
+    {"day": "2025-09-12", "code": "159977", "ratio": "2",
+     "url": "https://static.cninfo.com.cn/finalpage/2025-09-05/1224638538.PDF"},
+)
+
+
+def _share_summary(current, prior, primary):
+    changes = {code: current[code] - prior[code] for code in primary if code in current and code in prior}
+    flagged = [code for code, change in changes.items() if abs(change) * 100 >= prior[code] * 35]
+    coverage = len(changes) - len(flagged)
+    complete = all(code in current for code in primary)
+    return {
+        "coverage": coverage, "flagged": flagged,
+        "net": round(sum(changes.values())) if coverage == len(primary) else None,
+        "total": round(sum(current[code] for code in primary)) if complete else None,
+    }
 
 # Report dates, disclosed shares, and the fund manager's report.
 # Named points sum the two directly named Huijin accounts. An explicitly named
@@ -73,7 +99,7 @@ def history_start(through):
     return through.replace(year=first_year, day=first_day)
 
 
-def daily_history(db, through, primary):
+def daily_history(db, through, primary, *, actions=None):
     first = history_start(through).isoformat()
     # Include a prior disclosure to calculate the first plotted change.
     previous = db.execute(
@@ -101,19 +127,23 @@ def daily_history(db, through, primary):
         })
     rows = []
     prior = {}
+    prior_adjusted = {}
+    if actions is None:
+        actions = share_actions.effective_actions(db, primary, end, SHARE_ACTIONS)
     for day in days:
         current = shares.get(day, {})
-        matched = [code for code in primary if code in current and code in prior]
-        changes = {code: current[code] - prior[code] for code in matched}
-        flagged = [code for code, change in changes.items() if abs(change) >= prior[code] * .35]
-        coverage = len(changes) - len(flagged)
-        reported = sum(code in current for code in primary)
+        adjusted = current.copy()
+        for action in actions:
+            code = action["code"]
+            if day < action["day"] and code in adjusted:
+                adjusted[code] *= Decimal(action["ratio"])
         if day >= first:
             rows.append({
-                "day": day, "reported": reported, "coverage": coverage, "flagged": flagged,
-                "net": sum(changes.values()) if coverage == len(primary) else None,
-                "total": sum(current[code] for code in primary) if reported == len(primary) else None,
+                "day": day, "reported": sum(code in current for code in primary),
+                **_share_summary(current, prior, primary),
+                "adjusted": _share_summary(adjusted, prior_adjusted, primary),
                 "events": events.get(day, []),
             })
         prior = current
+        prior_adjusted = adjusted
     return rows

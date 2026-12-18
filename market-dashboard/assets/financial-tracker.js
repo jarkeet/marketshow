@@ -232,6 +232,8 @@
     document.getElementById("ft-wrapup-note").textContent =
       (hasSeg
         ? "已自动加载利润表、现金流量表及分业务/分地区主营构成。"
+        : data.market === "US"
+          ? "暂无通过营收校验的分业务数据，可点击拉取 SEC 公告补充。"
         : hasAnn
           ? "已自动融合东财标准财报 + 港交所披露易（HKEXnews）官方业绩公告 PDF 解析（自动提取 Non-IFRS 经调整净利润与资本开支并本地缓存）。"
           : "已加载标准利润表与现金流量表全量季度数据，未披露项均标注 N/A。") +
@@ -276,7 +278,10 @@
           : (t1Map.adjusted_net_profit == null || t1Map.capex == null || t1Map.free_cash_flow == null);
         hkexSyncBtn.hidden = false;
         hkexSyncBtn.disabled = false;
-        if (missingKey && !hkMeta.synced) {
+        if (isUS && !hasSeg) {
+          hkexSyncBtn.style.background = "#ea580c";
+          hkexSyncBtn.textContent = "补充分业务数据 · 拉取 SEC 公告";
+        } else if (missingKey && !hkMeta.synced) {
           hkexSyncBtn.style.background = "#ea580c";
           hkexSyncBtn.textContent = isUS ? "缺失Non-GAAP · 拉取SEC公告补充" : "缺失数据 · 拉取港交所PDF补充";
         } else if (missingKey && hkMeta.synced) {
@@ -322,7 +327,7 @@
     setStatus(
       hkexSync
         ? (isCurrentUS
-            ? "正在从 SEC EDGAR 拉取并解析「" + query + "」近 3 年官方 8-K/6-K/10-Q 业绩公告（约 10~25 秒，完成后自动缓存）…"
+            ? "正在从 SEC EDGAR 拉取并解析「" + query + "」近 3 年的 8-K、6-K、10-Q 和 10-K 公告，完成后自动缓存…"
             : "正在从港交所披露易拉取并解析「" + query + "」近 3 年官方业绩公告 PDF（约 10~25 秒，完成后自动缓存）…")
         : "正在拉取「" + query + "」近 3 年财报数据并计算指标…",
       false

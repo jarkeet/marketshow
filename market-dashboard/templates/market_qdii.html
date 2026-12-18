@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>纳指100 / 标普500 · 场内溢价率与场外直销、代销额度观察 · 市场先生</title>
+  <link rel="stylesheet" href="/assets/market-site.css">
+  <link rel="stylesheet" href="/assets/qdii.css">
+  <script src="/assets/qdii.js" defer></script>
+</head>
+<body class="iv-page qd-page">
+  <!-- SITE_NAVIGATION -->
+  <main class="iv-shell">
+    <div class="crumb"><a href="/indices/">← 指数估值</a><span>/</span>QDII 观察</div>
+    <header class="top">
+      <div>
+        <h1>纳指100 / 标普500 <span>场内溢价率与场外直销、代销额度观察</span></h1>
+        <p id="stamps" role="status">正在读取人民币份额与场内行情…</p>
+      </div>
+      <nav class="jump"><a href="#funds">场外额度 ↓</a><a href="#etf">场内溢价 ↓</a></nav>
+    </header>
+    <div id="warning" role="alert" hidden></div>
+    <div class="toolbar">
+      <div id="symbols" class="seg" role="group" aria-label="跟踪指数">
+        <button data-id="" aria-pressed="true">全部指数</button>
+        <button data-id="NDX" aria-pressed="false">纳指100</button>
+        <button data-id="GSPC" aria-pressed="false">标普500</button>
+      </div>
+      <input type="search" id="search" placeholder="搜索基金代码、名称或公司" aria-label="搜索基金代码、名称或公司">
+    </div>
+    <div id="summary"></div>
+    <details class="estimate">
+      <summary id="comparison">额度对比与建仓天数试算</summary>
+      <div class="choices">
+        <label>目标金额（元）<input id="budget" type="number" value="100000" min="1" step="1"></label>
+        <output id="days" for="budget"></output>
+      </div>
+      <p>仅按筛选范围内的已知限额分别相加并向上取整。假设额度不变、每个申购日都可买且未扣除共享额度，实际所需时间可能更长。</p>
+    </details>
+    <section id="funds">
+      <div class="section-head">
+        <h2>场外人民币份额 <span id="count"></span></h2>
+        <div class="choices">
+          <label><input id="cheap" type="checkbox"> 综合费率 ≤ 1%</label>
+          <select id="status" aria-label="申购状态">
+            <option value="reported">有额度（含其他渠道）</option>
+            <option value="available">直销或天天可申购</option>
+            <option value="all">全部状态</option>
+            <option value="better">直销额度更高</option>
+            <option value="paused">暂停申购</option>
+            <option value="unknown">额度待核实</option>
+          </select>
+        </div>
+      </div>
+      <p class="caption">单日限额以元计 · <b class="hot">红色数字</b>表示直销额度更高 · 点击额度查来源，点击代码查基金详情</p>
+      <div id="otc-table" class="scroll" tabindex="0" aria-label="场外基金列表"></div>
+      <div class="note">直销参考<a target="_blank" rel="noopener" href="https://qdiilimit.com/">渊海长投额度汇总</a>及管理人公告，部分公告链接由<a target="_blank" rel="noopener" href="https://fund.yxhuang.com.cn/">指数观察</a>提供。代销主值取天天基金公开交易页，小字为其他渠道参考，不计入代销合计。各份额、渠道可能共用限额，合计仅作对比，实际可买金额以申购页面为准。</div>
+    </section>
+    <section id="etf">
+      <div class="section-head">
+        <h2>场内 ETF 溢价率 <span id="etf-count"></span></h2>
+        <a href="#funds">返回场外 ↑</a>
+      </div>
+      <p class="caption">行情溢价率按场内价格与已披露净值计算。参考溢价率按净值日至最近已收盘美股交易日的指数涨跌调整，最晚取场内报价日。</p>
+      <div id="groups"></div>
+      <div class="note">参考溢价率 = 场内价格 ÷（单位净值 × 指数收盘点位比）− 1。未计入汇率、盘中期货与跟踪误差，不等同于实时 IOPV。行情来自腾讯，指数收盘数据来自 Yahoo Finance。</div>
+    </section>
+    <footer>综合费率为管理费、托管费和销售服务费的年费率之和，不含一次性申赎费。* 表示分档费率，按首年展示。横线表示未取得可核实数据。页面打开期间，场内交易时段每分钟检查行情，净值与代销每 30 分钟检查，直销汇总每小时检查。</footer>
+  </main>
+</body>
+</html>
